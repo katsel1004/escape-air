@@ -1,0 +1,2408 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>탈출 속도와 행성 대기 시뮬레이터</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter, Noto Sans KR, JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- KaTeX CDN (수식 렌더링 라이브러리) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+
+    <style>
+        /* =====================================================================
+           전역 디자인 토큰 및 우주 다크 테마 스타일
+           ===================================================================== */
+        :root {
+            --bg-deep: #050914;
+            --bg-surface: rgba(13, 21, 38, 0.78);
+            --border-subtle: rgba(148, 163, 184, 0.16);
+            --accent-blue: #38bdf8;
+            --accent-indigo: #818cf8;
+        }
+
+        html, body {
+            background-color: var(--bg-deep);
+            background-image:
+                radial-gradient(ellipse 80% 50% at 15% -10%, rgba(56, 189, 248, 0.13), transparent 55%),
+                radial-gradient(ellipse 70% 45% at 88% 5%, rgba(99, 102, 241, 0.13), transparent 50%),
+                radial-gradient(circle at 50% 100%, rgba(16, 185, 129, 0.06), transparent 45%);
+            background-attachment: fixed;
+            color: #f1f5f9;
+            font-family: 'Inter', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+            overflow-x: hidden;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* 글래스모피즘 패널 스타일 */
+        .glass-panel {
+            background: var(--bg-surface);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border-subtle);
+            box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+        }
+
+        .glass-subcard {
+            background: rgba(9, 15, 29, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+        }
+
+        /* 커스텀 레인지 슬라이더 스타일 */
+        input[type="range"].space-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, rgba(51, 65, 85, 0.9), rgba(71, 85, 105, 0.9));
+            outline: none;
+            transition: background 0.2s;
+        }
+
+        input[type="range"].space-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #f8fafc;
+            border: 3px solid var(--thumb-color, #38bdf8);
+            box-shadow: 0 0 12px var(--thumb-glow, rgba(56, 189, 248, 0.65));
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        input[type="range"].space-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+            box-shadow: 0 0 18px var(--thumb-glow, rgba(56, 189, 248, 0.9));
+        }
+
+        input[type="range"].space-slider::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #f8fafc;
+            border: 3px solid var(--thumb-color, #38bdf8);
+            box-shadow: 0 0 12px var(--thumb-glow, rgba(56, 189, 248, 0.65));
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        /* 슬라이더별 포인트 컬러 */
+        #input-mass   { --thumb-color: #60a5fa; --thumb-glow: rgba(96, 165, 250, 0.7); }
+        #input-radius { --thumb-color: #22d3ee; --thumb-glow: rgba(34, 211, 238, 0.7); }
+        #input-temp   { --thumb-color: #fbbf24; --thumb-glow: rgba(251, 191, 36, 0.7); }
+
+        /* KaTeX 폰트 밸런스 조정 */
+        .katex {
+            font-size: 1.02em;
+            color: inherit;
+        }
+        .katex-val .katex {
+            font-size: 1.05em;
+        }
+        .katex-metric .katex {
+            font-size: 1.12em;
+        }
+        .katex-formula .katex {
+            font-size: 1.08em;
+        }
+
+        /* 버튼 반짝임 및 미세 전환 */
+        .btn-cosmic {
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #0284c7 100%);
+            background-size: 180% 180%;
+            background-position: 0% 50%;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 20px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        }
+        .btn-cosmic:hover {
+            background-position: 100% 50%;
+            transform: translateY(-1px);
+            box-shadow: 0 8px 26px rgba(79, 70, 229, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        }
+        .btn-cosmic:active {
+            transform: translateY(0);
+        }
+
+        /* 프리셋 활성 버튼 효과 */
+        .preset-btn {
+            transition: all 0.18s ease;
+        }
+        .preset-btn.active {
+            border-color: rgba(56, 189, 248, 0.75);
+            background: rgba(14, 116, 144, 0.28);
+            box-shadow: 0 0 16px rgba(56, 189, 248, 0.2), inset 0 0 12px rgba(56, 189, 248, 0.12);
+        }
+
+        /* 기체 강조/비활성 스타일 */
+        .gas-card {
+            transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            cursor: pointer;
+        }
+        .gas-card:hover {
+            transform: translateY(-2px);
+        }
+        .gas-card.dimmed {
+            opacity: 0.38;
+        }
+        .gas-card.selected {
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.75), 0 8px 24px rgba(0, 0, 0, 0.45);
+            transform: translateY(-2px);
+        }
+
+        /* 캔버스 기본 설정 */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 토스트 알림 애니메이션 */
+        @keyframes toastIn {
+            from { opacity: 0; transform: translate(-50%, 16px) scale(0.96); }
+            to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        .toast-show {
+            animation: toastIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* 모달 등장 애니메이션 */
+        @keyframes modalPop {
+            from { opacity: 0; transform: scale(0.95) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .modal-pop {
+            animation: modalPop 0.22s ease-out forwards;
+        }
+
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(71, 85, 105, 0.65);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.9);
+        }
+
+        /* 입력 폼 포커스 링 */
+        .space-input:focus {
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+            outline: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- =====================================================================
+         상단 헤더 내비게이션
+         ===================================================================== -->
+    <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#050914]/80 backdrop-blur-xl">
+        <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <!-- 브랜드 영역 -->
+            <div class="flex items-center gap-3.5 w-full sm:w-auto">
+                <div class="relative w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0 ring-1 ring-white/15">
+                    <i data-lucide="orbit" class="w-6 h-6 text-white"></i>
+                    <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050914]"></span>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-lg sm:text-xl font-extrabold tracking-tight bg-gradient-to-r from-white via-sky-100 to-sky-300 bg-clip-text text-transparent truncate">
+                        탈출 속도와 행성 대기 시뮬레이터
+                    </h1>
+                    <p class="text-xs text-slate-400 font-medium tracking-wide flex items-center gap-1.5">
+                        <span class="inline-block w-1.5 h-1.5 rounded-full bg-sky-400/80"></span>
+                        고등학교 2학년 역학과 에너지
+                    </p>
+                </div>
+            </div>
+
+            <!-- 상단 액션 버튼 -->
+            <div class="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                <button id="btn-random" type="button" class="btn-cosmic flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer select-none">
+                    <span class="text-base leading-none">🎲</span>
+                    <span>새로운 가상 행성 탐사</span>
+                </button>
+                <button id="btn-teacher-menu" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-amber-200 bg-amber-950/50 hover:bg-amber-900/60 border border-amber-500/40 hover:border-amber-400/70 transition-all flex items-center justify-center gap-2 cursor-pointer select-none shadow-sm shrink-0">
+                    <span class="text-base leading-none">👩‍🏫</span>
+                    <span>교사용 메뉴</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- =====================================================================
+         메인 대시보드 컨테이너
+         ===================================================================== -->
+    <main class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
+
+        <!-- 상단 12컬럼 시뮬레이터 그리드 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+            <!-- ===============================================================
+                 좌측 컬럼 (4칸): 태양계 프리셋 + 행성 스펙 제어 + 핵심 수식
+                 =============================================================== -->
+            <section class="lg:col-span-4 space-y-5">
+
+                <!-- 1. 태양계 천체 프리셋 카드 -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-xs sm:text-sm font-bold text-slate-200 flex items-center gap-2">
+                            <i data-lucide="globe-2" class="w-4 h-4 text-sky-400"></i>
+                            태양계 천체 프리셋
+                        </h2>
+                        <span class="text-[11px] text-slate-400">클릭하여 즉시 비교</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2" id="preset-grid">
+                        <button type="button" data-preset="earth" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-sky-500/50 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">🌍</span>
+                            <span>지구</span>
+                        </button>
+                        <button type="button" data-preset="moon" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-slate-400/60 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">🌙</span>
+                            <span>달</span>
+                        </button>
+                        <button type="button" data-preset="mars" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-orange-500/50 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">🔴</span>
+                            <span>화성</span>
+                        </button>
+                        <button type="button" data-preset="mercury" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-stone-400/60 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">☿️</span>
+                            <span>수성</span>
+                        </button>
+                        <button type="button" data-preset="jupiter" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-amber-500/50 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">🟠</span>
+                            <span>목성</span>
+                        </button>
+                        <button type="button" data-preset="saturn" class="preset-btn px-2 py-2.5 rounded-xl glass-subcard hover:border-yellow-500/50 hover:bg-slate-800/70 text-xs font-semibold text-slate-200 flex flex-col items-center gap-1 cursor-pointer">
+                            <span class="text-base">🪐</span>
+                            <span>토성</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. 현재 행성 스펙 및 슬라이더 조절 카드 -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5">
+                    <!-- 행성 이름 & 유형 배지 -->
+                    <div class="flex items-start justify-between gap-2 pb-4 border-b border-slate-700/60">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span id="planet-indicator-dot" class="w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8] shrink-0"></span>
+                            <div class="min-w-0">
+                                <h2 id="planet-name-display" class="text-lg sm:text-xl font-extrabold text-white truncate">지구 (Earth)</h2>
+                                <p id="planet-density-display" class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
+                                    평균 밀도: <span id="val-density" class="text-slate-200 font-semibold"></span>
+                                </p>
+                            </div>
+                        </div>
+                        <span id="planet-type-badge" class="text-[11px] px-2.5 py-1 rounded-full font-bold border whitespace-nowrap shrink-0 bg-blue-950/80 text-blue-300 border-blue-500/40">
+                            암석형 행성
+                        </span>
+                    </div>
+
+                    <!-- 조절 슬라이더 (질량/반지름은 로그 스케일 매핑) -->
+                    <div class="space-y-5 mt-5">
+                        <!-- 행성 질량 -->
+                        <div>
+                            <div class="flex items-center justify-between text-xs mb-2">
+                                <span class="text-slate-300 font-medium flex items-center gap-1.5">
+                                    <i data-lucide="weight" class="w-3.5 h-3.5 text-blue-400"></i>
+                                    행성 질량 (<span class="tex-inline" data-tex="M">M</span>)
+                                </span>
+                                <span id="val-mass" class="katex-val text-blue-300 font-bold">1.00 M⊕</span>
+                            </div>
+                            <input type="range" id="input-mass" class="space-slider cursor-pointer" min="0" max="1000" step="1" value="440" aria-label="행성 질량">
+                            <div class="relative flex justify-between text-[10px] text-slate-400 mt-1.5">
+                                <span><span class="tex-inline" data-tex="0.01\,M_\oplus">0.01 M⊕</span> (달급)</span>
+                                <span class="text-sky-400/80 absolute left-[44%] -translate-x-1/2">지구(<span class="tex-inline" data-tex="1">1</span>)</span>
+                                <span><span class="tex-inline" data-tex="350\,M_\oplus">350 M⊕</span> (목성급)</span>
+                            </div>
+                        </div>
+
+                        <!-- 행성 반지름 -->
+                        <div>
+                            <div class="flex items-center justify-between text-xs mb-2">
+                                <span class="text-slate-300 font-medium flex items-center gap-1.5">
+                                    <i data-lucide="disc" class="w-3.5 h-3.5 text-cyan-400"></i>
+                                    행성 반지름 (<span class="tex-inline" data-tex="R">R</span>)
+                                </span>
+                                <span id="val-radius" class="katex-val text-cyan-300 font-bold">1.00 R⊕</span>
+                            </div>
+                            <input type="range" id="input-radius" class="space-slider cursor-pointer" min="0" max="1000" step="1" value="481" aria-label="행성 반지름">
+                            <div class="relative flex justify-between text-[10px] text-slate-400 mt-1.5">
+                                <span><span class="tex-inline" data-tex="0.1\,R_\oplus">0.1 R⊕</span> (소형)</span>
+                                <span class="text-cyan-400/80 absolute left-[48.1%] -translate-x-1/2">지구(<span class="tex-inline" data-tex="1">1</span>)</span>
+                                <span><span class="tex-inline" data-tex="12.0\,R_\oplus">12.0 R⊕</span> (거대)</span>
+                            </div>
+                        </div>
+
+                        <!-- 표면 기온 -->
+                        <div>
+                            <div class="flex items-center justify-between text-xs mb-2">
+                                <span class="text-slate-300 font-medium flex items-center gap-1.5">
+                                    <i data-lucide="thermometer" class="w-3.5 h-3.5 text-amber-400"></i>
+                                    표면 기온 (<span class="tex-inline" data-tex="T">T</span>)
+                                </span>
+                                <span id="val-temp" class="katex-val text-amber-300 font-bold">15 °C</span>
+                            </div>
+                            <input type="range" id="input-temp" class="space-slider cursor-pointer" min="-200" max="500" step="1" value="15" aria-label="표면 기온">
+                            <div class="flex justify-between text-[10px] text-slate-400 mt-1.5">
+                                <span><span class="tex-inline" data-tex="-200^\circ\mathrm{C}">-200°C</span> (극저온)</span>
+                                <span><span id="val-temp-kelvin" class="text-slate-300"></span></span>
+                                <span><span class="tex-inline" data-tex="500^\circ\mathrm{C}">500°C</span> (고온)</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 계산된 핵심 물리 지표 (표면 중력 / 탈출 속도) -->
+                    <div class="grid grid-cols-2 gap-3 mt-6 pt-4 border-t border-slate-700/60">
+                        <div class="glass-subcard p-3.5 rounded-xl border border-slate-700/70">
+                            <div class="text-[11px] text-slate-400 mb-1.5 flex items-center gap-1 font-medium">
+                                <i data-lucide="arrow-down-circle" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                표면 중력 (<span class="tex-inline" data-tex="g">g</span>)
+                            </div>
+                            <div id="calc-gravity" class="text-base sm:text-lg font-extrabold katex-metric text-white">9.81 m/s²</div>
+                            <div id="calc-gravity-rel" class="text-[11px] text-slate-400 mt-1">(지구의 1.00배)</div>
+                        </div>
+
+                        <div class="glass-subcard p-3.5 rounded-xl border border-sky-500/40 bg-sky-950/30 shadow-inner">
+                            <div class="text-[11px] text-sky-300 mb-1.5 flex items-center gap-1 font-medium">
+                                <i data-lucide="rocket" class="w-3.5 h-3.5 text-sky-400"></i>
+                                탈출 속도 (<span class="tex-inline" data-tex="v_e">vₑ</span>)
+                            </div>
+                            <div id="calc-v-escape" class="text-base sm:text-lg font-extrabold katex-metric text-sky-300">11.19 km/s</div>
+                            <div id="calc-v-escape-rel" class="text-[11px] text-sky-200/70 mt-1">(지구의 1.00배)</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. 물리 탐구 핵심 포인트 (수식 포함) -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5 border-sky-500/25 bg-gradient-to-br from-slate-900/90 via-sky-950/25 to-slate-900/90">
+                    <h3 class="text-xs sm:text-sm font-bold text-sky-300 mb-3 flex items-center gap-2">
+                        <i data-lucide="lightbulb" class="w-4 h-4 text-amber-300"></i>
+                        물리 탐구 핵심 포인트
+                    </h3>
+
+                    <div class="space-y-2.5">
+                        <div class="glass-subcard rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-sky-200 whitespace-nowrap">• 탈출 속도</span>
+                            <span class="katex-formula text-white tex-inline" data-tex="v_e = \sqrt{\dfrac{2GM}{R}}">vₑ = √(2GM/R)</span>
+                        </div>
+                        <div class="glass-subcard rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-amber-200 whitespace-nowrap">• 분자 평균 속도</span>
+                            <span class="katex-formula text-white tex-inline" data-tex="v_{\mathrm{rms}} = \sqrt{\dfrac{3RT}{M_m}}">v_rms = √(3RT/Mm)</span>
+                        </div>
+                    </div>
+
+                    <ul class="mt-3.5 space-y-1.5 text-[11.5px] text-slate-300 leading-relaxed">
+                        <li class="flex items-start gap-1.5">
+                            <span class="text-sky-400 mt-0.5">▸</span>
+                            <span>행성의 <strong>질량(<span class="tex-inline" data-tex="M">M</span>)</strong>이 클수록, <strong>반지름(<span class="tex-inline" data-tex="R">R</span>)</strong>이 작을수록 탈출 속도가 커집니다.</span>
+                        </li>
+                        <li class="flex items-start gap-1.5">
+                            <span class="text-amber-400 mt-0.5">▸</span>
+                            <span>기체의 <strong>절대 온도(<span class="tex-inline" data-tex="T">T</span>)</strong>가 높을수록, <strong>분자량(<span class="tex-inline" data-tex="M_m">Mm</span>)</strong>이 작을수록 분자가 빠르게 움직입니다.</span>
+                        </li>
+                        <li class="flex items-start gap-1.5 pt-1 text-emerald-300 font-medium">
+                            <span class="text-emerald-400 mt-0.5">★</span>
+                            <span>장기 포획 기준: <span class="tex-inline" data-tex="v_e \ge 6\,v_{\mathrm{rms}}">vₑ ≥ 6 v_rms</span> (안정 유지), <span class="tex-inline" data-tex="4 \le \frac{v_e}{v_{\mathrm{rms}}} < 6">4~6배</span> (부분 유실)</span>
+                        </li>
+                    </ul>
+                    <p class="mt-2.5 pt-2.5 border-t border-slate-700/50 text-[10.5px] text-slate-400 leading-snug">
+                        ※ 본 모델은 표면 기온을 기준으로 계산합니다. 실제 행성은 상층 대기(열권)의 높은 온도와 태양풍의 영향으로 가벼운 기체가 더 쉽게 유실될 수 있습니다.
+                    </p>
+                </div>
+            </section>
+
+            <!-- ===============================================================
+                 우측 컬럼 (8칸): 2D 시뮬레이션 캔버스 + 기체 포획 상태 + MB 그래프
+                 =============================================================== -->
+            <section class="lg:col-span-8 space-y-5">
+
+                <!-- 1. 2D 대기 분자 열운동 & 탈출 시뮬레이션 -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5 flex flex-col">
+                    <!-- 캔버스 헤더 & 컨트롤 -->
+                    <div class="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="relative flex h-2.5 w-2.5 shrink-0">
+                                <span id="sim-pulse-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                <span id="sim-pulse-dot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                            </span>
+                            <h2 class="text-sm sm:text-base font-bold text-white truncate">2D 대기 분자 열운동 &amp; 탈출 시뮬레이션</h2>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <!-- 배속 토글 -->
+                            <div class="flex items-center bg-slate-900/80 border border-slate-700/70 rounded-lg p-0.5 text-[11px] font-semibold">
+                                <button type="button" data-speed="0.5" class="speed-btn px-2 py-1 rounded-md text-slate-400 hover:text-white cursor-pointer">0.5× </button>
+                                <button type="button" data-speed="1" class="speed-btn px-2 py-1 rounded-md bg-sky-600/80 text-white cursor-pointer">1×</button>
+                                <button type="button" data-speed="2" class="speed-btn px-2 py-1 rounded-md text-slate-400 hover:text-white cursor-pointer">2×</button>
+                            </div>
+
+                            <!-- 일시정지 / 재생 -->
+                            <button id="btn-pause" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 border border-slate-600/70 text-slate-100 flex items-center gap-1.5 cursor-pointer transition">
+                                <i data-lucide="pause" class="w-3.5 h-3.5" id="pause-icon"></i>
+                                <span id="pause-text">일시정지</span>
+                            </button>
+
+                            <!-- 입자 초기화(재방출) -->
+                            <button id="btn-reset-particles" type="button" title="입자 재배치" class="p-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/70 text-slate-200 cursor-pointer transition">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            </button>
+
+                            <!-- 속도 벡터 표시 토글 -->
+                            <label class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-900/80 border border-slate-700/70 px-2.5 py-1.5 rounded-lg cursor-pointer select-none">
+                                <input type="checkbox" id="toggle-vectors" class="accent-sky-400 w-3.5 h-3.5 cursor-pointer">
+                                <span>속도 벡터</span>
+                            </label>
+
+                            <!-- 탈출 경계선 토글 -->
+                            <label class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-900/80 border border-slate-700/70 px-2.5 py-1.5 rounded-lg cursor-pointer select-none">
+                                <input type="checkbox" id="toggle-boundary" class="accent-indigo-400 w-3.5 h-3.5 cursor-pointer" checked>
+                                <span>탈출 경계</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 시뮬레이션 캔버스 컨테이너 -->
+                    <div id="sim-canvas-wrap" class="relative w-full h-[330px] sm:h-[390px] lg:h-[420px] rounded-xl overflow-hidden border border-slate-700/70 bg-[#020612] shadow-inner">
+                        <canvas id="sim-canvas"></canvas>
+
+                        <!-- 좌상단 상태 배지 -->
+                        <div class="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
+                            <div class="px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-md border border-slate-700/70 text-[11px] flex items-center gap-2">
+                                <span class="text-slate-400">탈출 기준</span>
+                                <span id="hud-ve" class="font-bold text-sky-300"></span>
+                            </div>
+                            <div id="hud-filter-badge" class="hidden px-2.5 py-1 rounded-lg bg-sky-950/85 backdrop-blur-md border border-sky-500/50 text-[11px] text-sky-200 font-semibold items-center gap-1.5">
+                                <span id="hud-filter-dot" class="w-2 h-2 rounded-full"></span>
+                                <span id="hud-filter-text"></span>
+                            </div>
+                        </div>
+
+                        <!-- 우상단 실시간 탈출 카운터 -->
+                        <div class="pointer-events-none absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-slate-950/75 backdrop-blur-md border border-slate-700/70 text-[11px] text-right">
+                            <div class="text-slate-400 leading-tight">탈출 진행 입자</div>
+                            <div id="hud-escape-stat" class="font-mono-num font-bold text-rose-300 text-xs mt-0.5">0 / 120</div>
+                        </div>
+
+                        <!-- 좌하단 직관 가이드 -->
+                        <div class="pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2 text-[10.5px] text-slate-400">
+                            <span class="px-2 py-1 rounded-md bg-slate-950/65 backdrop-blur-sm border border-slate-800/80">
+                                팁: 기체 범례나 카드를 클릭하면 해당 기체만 집중 관찰할 수 있습니다.
+                            </span>
+                            <span class="hidden sm:inline-block px-2 py-1 rounded-md bg-slate-950/65 backdrop-blur-sm border border-slate-800/80 text-slate-300">
+                                긴 궤적 = 탈출 경계 돌파 중
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- 하단 기체 범례 (클릭 시 단일 기체 하이라이트 필터) -->
+                    <div id="legend-container" class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-800/80">
+                        <div class="flex flex-wrap items-center gap-1.5" id="gas-legend-pills">
+                            <!-- JS로 동적 생성 -->
+                        </div>
+                        <button id="btn-clear-filter" type="button" class="hidden text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer px-2 py-0.5 rounded-md hover:bg-sky-950/60 transition">
+                            전체 기체 보기 ↺
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. 기체별 대기 포획 및 유실 상태 판정 (6종 카드) -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                        <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                            <i data-lucide="wind" class="w-4 h-4 text-emerald-400"></i>
+                            기체별 대기 포획 및 유실 상태 판정
+                        </h2>
+                        <div class="flex items-center gap-3 text-[11px] text-slate-400">
+                            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>안정</span>
+                            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>부분 유실</span>
+                            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-400"></span>완전 탈출</span>
+                            <span class="hidden sm:inline border-l border-slate-700 pl-3">
+                                비율 = <span class="tex-inline text-slate-200" data-tex="\frac{v_e}{v_{\mathrm{rms}}}">vₑ / v_rms</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div id="gas-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                        <!-- JS로 동적 렌더링 -->
+                    </div>
+                </div>
+
+                <!-- 3. 맥스웰-볼츠만 분자 속력 분포 시각화 -->
+                <div class="glass-panel rounded-2xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <div>
+                            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                                <i data-lucide="activity" class="w-4 h-4 text-indigo-400"></i>
+                                맥스웰-볼츠만 분자 속력 분포 그래프
+                            </h2>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                곡선이 오른쪽(<span class="tex-inline text-sky-300" data-tex="v_e">vₑ</span> 및 <span class="tex-inline text-amber-300" data-tex="v_e/6">vₑ/6</span> 기준선)으로 치우칠수록 우주로 탈출하기 쉽습니다.
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-3 text-[11px]">
+                            <span class="flex items-center gap-1.5 text-amber-300 font-medium">
+                                <span class="w-3 border-t-2 border-dashed border-amber-400"></span>
+                                장기 유실선 (<span class="tex-inline" data-tex="v_e/6">vₑ/6</span>)
+                            </span>
+                            <span class="flex items-center gap-1.5 text-rose-300 font-medium">
+                                <span class="w-3 border-t-2 border-rose-400"></span>
+                                즉시 탈출선 (<span class="tex-inline" data-tex="v_e">vₑ</span>)
+                            </span>
+                        </div>
+                    </div>
+
+                    <div id="mb-canvas-wrap" class="relative w-full h-[200px] sm:h-[220px] rounded-xl overflow-hidden border border-slate-700/60 bg-[#040814]">
+                        <canvas id="mb-canvas"></canvas>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ===================================================================
+             하단 섹션: 학생 탐구 결과 작성 및 보고서 제출 폼
+             =================================================================== -->
+        <section class="glass-panel rounded-2xl p-5 sm:p-6 border-indigo-500/25">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-700/60">
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+                        <i data-lucide="clipboard-edit" class="w-5 h-5 text-indigo-400"></i>
+                        학생 탐구 결과 작성 &amp; 제출 보고서
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        탐사한 행성의 스펙과 대기 판정 결과는 보고서 복사 시 자동으로 함께 포함됩니다. 패드렛, 구글 폼, 클래스룸에 바로 붙여넣어 제출하세요.
+                    </p>
+                </div>
+                <button id="btn-copy-report" type="button" class="px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-lg shadow-emerald-900/35 border border-emerald-400/30 flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] shrink-0">
+                    <span>📄</span>
+                    <span>제출 내용 복사하기</span>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <!-- 입력 1: 학번 및 이름 -->
+                <div class="md:col-span-4 space-y-1.5">
+                    <label for="input-student-name" class="block text-xs font-semibold text-slate-300">
+                        <span class="text-indigo-400 mr-1">[입력 1]</span> 학번 및 이름 / 조 이름
+                    </label>
+                    <input id="input-student-name" type="text" placeholder="예: 20315 김물리 (3조)" class="space-input w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-sm text-white placeholder:text-slate-500 transition">
+
+                    <!-- 현재 선택된 행성 요약 미리보기 박스 -->
+                    <div class="mt-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-[11.5px] text-slate-400 space-y-1">
+                        <div class="font-semibold text-slate-200 flex items-center gap-1.5 mb-1">
+                            <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+                            자동 첨부될 현재 행성 정보
+                        </div>
+                        <div id="report-preview-spec" class="leading-relaxed text-slate-300"></div>
+                    </div>
+                </div>
+
+                <!-- 입력 2: 대기 특징 요약 -->
+                <div class="md:col-span-4 space-y-1.5">
+                    <label for="input-atm-summary" class="block text-xs font-semibold text-slate-300">
+                        <span class="text-indigo-400 mr-1">[입력 2]</span> 생성된 행성의 대기 특징 요약
+                    </label>
+                    <textarea id="input-atm-summary" rows="5" placeholder="어떤 기체가 남아 있고 어떤 기체가 우주로 날아갔나요? 행성의 질량·반지름·기온과 연결해 적어보세요." class="space-input w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-sm text-white placeholder:text-slate-500 resize-none transition leading-relaxed"></textarea>
+                </div>
+
+                <!-- 입력 3: 물리적 환경 역추적 -->
+                <div class="md:col-span-4 space-y-1.5">
+                    <label for="input-env-analysis" class="block text-xs font-semibold text-slate-300">
+                        <span class="text-indigo-400 mr-1">[입력 3]</span> 물리적 환경 역추적
+                    </label>
+                    <textarea id="input-env-analysis" rows="5" placeholder="이 행성에 생명체가 살 수 있을까요? 인간이 직접 방문한다면 어떤 우주복·호흡 장치·중력 보조 장비가 필요할까요?" class="space-input w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-sm text-white placeholder:text-slate-500 resize-none transition leading-relaxed"></textarea>
+                </div>
+            </div>
+        </section>
+
+        <!-- 푸터 -->
+        <footer class="text-center text-[11px] text-slate-500 pb-4">
+            탈출 속도와 행성 대기 시뮬레이터 · 고등학교 2학년 역학과 에너지 수업용 인터랙티브 시뮬레이션
+        </footer>
+    </main>
+
+    <!-- =====================================================================
+         교사용 메뉴 모달 (학생 제출 보고서 파싱 & 시뮬레이터 자동 복원)
+         ===================================================================== -->
+    <div id="teacher-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="teacher-modal-title">
+        <div class="modal-pop glass-panel w-full max-w-2xl rounded-2xl border border-amber-500/35 p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <!-- 모달 헤더 -->
+            <div class="flex items-start justify-between gap-3 pb-4 border-b border-slate-700/70">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-amber-950/80 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">
+                        👩‍🏫
+                    </div>
+                    <div>
+                        <h3 id="teacher-modal-title" class="text-base sm:text-lg font-extrabold text-amber-200">교사용 메뉴 · 학생 제출 보고서 불러오기</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">학생이 복사해 제출한 텍스트를 붙여넣으면 물리량과 답변을 시뮬레이터에 자동 재현합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-modal" type="button" aria-label="모달 닫기" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- 입력 영역 -->
+            <div class="mt-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="teacher-paste-area" class="text-xs font-semibold text-slate-300">학생 제출 보고서 텍스트 붙여넣기</label>
+                    <button id="btn-fill-sample" type="button" class="text-[11px] font-semibold text-sky-400 hover:text-sky-300 bg-sky-950/60 hover:bg-sky-900/60 border border-sky-500/30 px-2.5 py-1 rounded-lg cursor-pointer transition">
+                        샘플 보고서 채워보기
+                    </button>
+                </div>
+
+                <textarea id="teacher-paste-area" rows="9" placeholder="여기에 학생이 제출한 '[탈출 속도와 행성 대기 시뮬레이터 탐구 보고서]' 내용을 그대로 붙여넣으세요..." class="space-input w-full px-3.5 py-3 rounded-xl bg-slate-950/90 border border-slate-700 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 font-mono-num leading-relaxed resize-y"></textarea>
+
+                <!-- 파싱 안내 피드백 -->
+                <div id="teacher-parse-feedback" class="hidden rounded-xl px-3.5 py-2.5 text-xs border"></div>
+
+                <div class="text-[11px] text-slate-400 bg-slate-900/60 border border-slate-800 rounded-xl p-3 leading-relaxed">
+                    <strong class="text-slate-200">인식 가능 항목:</strong>
+                    행성 이름, 행성 유형(암석형/가스형), 질량(<span class="tex-inline" data-tex="M_\oplus">M⊕</span>), 반지름(<span class="tex-inline" data-tex="R_\oplus">R⊕</span>), 표면 기온(<span class="tex-inline" data-tex="^\circ\mathrm{C}">°C</span>), 학번/이름, 대기 특징 요약, 물리적 환경 역추적 (이전 버전 보고서 형식도 자동 호환됩니다.)
+                </div>
+            </div>
+
+            <!-- 하단 버튼 -->
+            <div class="mt-5 flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5">
+                <button id="btn-cancel-modal" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600/70 cursor-pointer transition">
+                    닫기
+                </button>
+                <button id="btn-apply-teacher" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-950 bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 shadow-lg shadow-amber-900/30 flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98]">
+                    <span>📥</span>
+                    <span>물리량 시뮬레이터에 적용 및 보고서 로드</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         커스텀 토스트 메시지 (alert 대체)
+         ===================================================================== -->
+    <div id="toast-container" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] pointer-events-none hidden">
+        <div id="toast-box" class="toast-show flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-xl text-sm font-semibold max-w-[92vw]">
+            <span id="toast-icon">✅</span>
+            <span id="toast-message">알림 메시지</span>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         메인 애플리케이션 스크립트
+         ===================================================================== -->
+    <script>
+        (function () {
+            'use strict';
+
+            /* -----------------------------------------------------------------
+               1. 물리 상수 및 기체/프리셋 데이터베이스
+               ----------------------------------------------------------------- */
+            const EARTH_ESCAPE_KMS = 11.186;    // 지구 탈출 속도 (km/s)
+            const EARTH_GRAVITY_MS2 = 9.807;    // 지구 표면 중력 가속도 (m/s^2)
+            const EARTH_DENSITY_GCM3 = 5.514;   // 지구 평균 밀도 (g/cm^3)
+            const GAS_CONSTANT_R = 8.31446;     // 기체 상수 J/(mol·K)
+
+            // 로그 스케일 슬라이더 범위 (소형 천체 ~ 거대 가스 행성 정밀 제어)
+            const MASS_MIN = 0.01, MASS_MAX = 350.0;
+            const RADIUS_MIN = 0.1, RADIUS_MAX = 12.0;
+
+            // 6종 주요 대기 기체 정의
+            const GAS_DEFS = [
+                { id: 'h2',  name: '수소',       formula: 'H₂',  tex: '\\mathrm{H_2}',  molarMass: 0.002016,  color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.7)' },
+                { id: 'he',  name: '헬륨',       formula: 'He',  tex: '\\mathrm{He}',   molarMass: 0.0040026, color: '#34d399', glow: 'rgba(52, 211, 153, 0.7)' },
+                { id: 'h2o', name: '수증기',     formula: 'H₂O', tex: '\\mathrm{H_2O}', molarMass: 0.018015,  color: '#818cf8', glow: 'rgba(129, 140, 248, 0.7)' },
+                { id: 'n2',  name: '질소',       formula: 'N₂',  tex: '\\mathrm{N_2}',  molarMass: 0.028014,  color: '#a78bfa', glow: 'rgba(167, 139, 250, 0.7)' },
+                { id: 'o2',  name: '산소',       formula: 'O₂',  tex: '\\mathrm{O_2}',  molarMass: 0.031999,  color: '#fb7185', glow: 'rgba(251, 113, 133, 0.7)' },
+                { id: 'co2', name: '이산화탄소', formula: 'CO₂', tex: '\\mathrm{CO_2}', molarMass: 0.04401,   color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.7)' }
+            ];
+
+            // 태양계 천체 프리셋 (수성은 사실에 기반하여 암석형 행성으로 정확히 고정)
+            const SOLAR_PRESETS = {
+                earth: {
+                    name: '지구 (Earth)',
+                    mass: 1.00,
+                    radius: 1.00,
+                    tempC: 15,
+                    type: '암석형 행성',
+                    hasRings: false,
+                    theme: 'earth',
+                    seed: 101
+                },
+                moon: {
+                    name: '달 (Moon)',
+                    mass: 0.012,
+                    radius: 0.27,
+                    tempC: -20,
+                    type: '암석형 행성',
+                    hasRings: false,
+                    theme: 'moon',
+                    seed: 202
+                },
+                mars: {
+                    name: '화성 (Mars)',
+                    mass: 0.107,
+                    radius: 0.53,
+                    tempC: -60,
+                    type: '암석형 행성',
+                    hasRings: false,
+                    theme: 'mars',
+                    seed: 303
+                },
+                mercury: {
+                    name: '수성 (Mercury)',
+                    mass: 0.055,
+                    radius: 0.38,
+                    tempC: 167,
+                    type: '암석형 행성',
+                    hasRings: false,
+                    theme: 'mercury',
+                    seed: 404
+                },
+                jupiter: {
+                    name: '목성 (Jupiter)',
+                    mass: 317.8,
+                    radius: 11.21,
+                    tempC: -110,
+                    type: '가스형 행성',
+                    hasRings: false,
+                    theme: 'jupiter',
+                    seed: 505
+                },
+                saturn: {
+                    name: '토성 (Saturn)',
+                    mass: 95.16,
+                    radius: 9.45,
+                    tempC: -140,
+                    type: '가스형 행성',
+                    hasRings: true,
+                    theme: 'saturn',
+                    seed: 606
+                }
+            };
+
+            /* -----------------------------------------------------------------
+               2. 전역 시뮬레이션 상태
+               ----------------------------------------------------------------- */
+            const state = {
+                name: '지구 (Earth)',
+                presetKey: 'earth',
+                massRel: 1.00,
+                radiusRel: 1.00,
+                tempC: 15,
+                type: '암석형 행성',
+                typeLocked: true, // 프리셋이나 랜덤 생성 시 지정 유형 유지
+                hasRings: false,
+                theme: 'earth',
+                seed: 101,
+                density: 5.51,
+                gravity: EARTH_GRAVITY_MS2,
+                gravityRel: 1.0,
+                vEscape: EARTH_ESCAPE_KMS,
+                gasAnalysis: [],
+                // 인터랙션 상태
+                selectedGasId: null, // null이면 전체 기체 표시
+                paused: false,
+                speedMultiplier: 1.0,
+                showVectors: false,
+                showBoundary: true,
+                bandPhase: 0
+            };
+
+            // 캔버스 및 시뮬레이션 파티클 상태
+            const simCanvas = document.getElementById('sim-canvas');
+            const simCtx = simCanvas.getContext('2d');
+            const simWrap = document.getElementById('sim-canvas-wrap');
+
+            const mbCanvas = document.getElementById('mb-canvas');
+            const mbCtx = mbCanvas.getContext('2d');
+            const mbWrap = document.getElementById('mb-canvas-wrap');
+
+            let simW = 800, simH = 400, simDpr = 1;
+            let mbW = 800, mbH = 220, mbDpr = 1;
+            let stars = [];
+            let particles = [];
+            const PARTICLES_PER_GAS = 24; // 총 144개 입자
+
+            // 행성 절차적 텍스처(크레이터/대륙/구름 띠) 캐시
+            let planetVisual = { craters: [], blobs: [], bands: [] };
+
+            // 시드 기반 의사 난수 생성기 (행성별 일관된 표면 무늬용)
+            function mulberry32(seed) {
+                let a = seed >>> 0;
+                return function () {
+                    a |= 0;
+                    a = (a + 0x6D2B79F5) | 0;
+                    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+                };
+            }
+
+            // 정규 분포 난수 (Box-Muller 변환 -> 3D 맥스웰-볼츠만 속력 분포 샘플링용)
+            function randGaussian() {
+                let u = 0, v = 0;
+                while (u === 0) u = Math.random();
+                while (v === 0) v = Math.random();
+                return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+            }
+
+            // 실제 3D 맥스웰-볼츠만 분포를 따르는 정규화 속력 u (sqrt(E[u^2]) = 1.0)
+            function sampleMBNormalizedSpeed() {
+                const vx = randGaussian();
+                const vy = randGaussian();
+                const vz = randGaussian();
+                return Math.sqrt((vx * vx + vy * vy + vz * vz) / 3.0);
+            }
+
+            /* -----------------------------------------------------------------
+               3. KaTeX 렌더링 헬퍼 (오류 없는 안전한 렌더링)
+               ----------------------------------------------------------------- */
+            function renderMathEl(el, tex, fallbackText) {
+                if (!el) return;
+                if (typeof katex !== 'undefined' && typeof katex.render === 'function') {
+                    try {
+                        katex.render(tex, el, { throwOnError: false, strict: 'ignore' });
+                        return;
+                    } catch (err) {
+                        // KaTeX 실패 시 일반 텍스트 폴백
+                    }
+                }
+                el.textContent = fallbackText;
+            }
+
+            function renderMathStr(tex, fallbackText) {
+                if (typeof katex !== 'undefined' && typeof katex.renderToString === 'function') {
+                    try {
+                        return katex.renderToString(tex, { throwOnError: false, strict: 'ignore' });
+                    } catch (err) {
+                        return fallbackText;
+                    }
+                }
+                return fallbackText;
+            }
+
+            function hydrateStaticKaTeX() {
+                document.querySelectorAll('.tex-inline[data-tex]').forEach(el => {
+                    const tex = el.getAttribute('data-tex');
+                    renderMathEl(el, tex, el.textContent);
+                });
+            }
+
+            /* -----------------------------------------------------------------
+               4. 로그 스케일 슬라이더 변환 유틸리티
+               ----------------------------------------------------------------- */
+            function valueToLogSlider(val, minVal, maxVal) {
+                const clamped = Math.max(minVal, Math.min(maxVal, val));
+                const ratio = (Math.log10(clamped) - Math.log10(minVal)) / (Math.log10(maxVal) - Math.log10(minVal));
+                return Math.round(ratio * 1000);
+            }
+
+            function logSliderToValue(pos, minVal, maxVal) {
+                const t = Math.max(0, Math.min(1, pos / 1000));
+                const exp = Math.log10(minVal) + t * (Math.log10(maxVal) - Math.log10(minVal));
+                const raw = Math.pow(10, exp);
+                // 구간별 자연스러운 반올림
+                if (raw < 0.2) return Math.round(raw * 1000) / 1000;
+                if (raw < 2.0) return Math.round(raw * 100) / 100;
+                if (raw < 20.0) return Math.round(raw * 10) / 10;
+                return Math.round(raw * 10) / 10;
+            }
+
+            /* -----------------------------------------------------------------
+               5. 토스트 알림 (alert() 전면 대체)
+               ----------------------------------------------------------------- */
+            let toastTimer = null;
+            function showToast(message, variant = 'success') {
+                const wrap = document.getElementById('toast-container');
+                const box = document.getElementById('toast-box');
+                const icon = document.getElementById('toast-icon');
+                const msg = document.getElementById('toast-message');
+
+                msg.textContent = message;
+                if (variant === 'success') {
+                    icon.textContent = '✅';
+                    box.className = 'toast-show flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-xl text-xs sm:text-sm font-semibold max-w-[92vw] bg-emerald-950/90 border-emerald-500/50 text-emerald-100';
+                } else if (variant === 'info') {
+                    icon.textContent = '🪐';
+                    box.className = 'toast-show flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-xl text-xs sm:text-sm font-semibold max-w-[92vw] bg-sky-950/90 border-sky-500/50 text-sky-100';
+                } else {
+                    icon.textContent = '⚠️';
+                    box.className = 'toast-show flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-xl text-xs sm:text-sm font-semibold max-w-[92vw] bg-rose-950/90 border-rose-500/50 text-rose-100';
+                }
+
+                wrap.classList.remove('hidden');
+                // 애니메이션 재시작
+                box.classList.remove('toast-show');
+                void box.offsetWidth;
+                box.classList.add('toast-show');
+
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    wrap.classList.add('hidden');
+                }, 3200);
+            }
+
+            /* -----------------------------------------------------------------
+               6. 물리 계산 엔진 (밀도, 중력, 탈출 속도, 기체별 v_rms & 판정)
+               ----------------------------------------------------------------- */
+            function classifyPlanetType(massRel, radiusRel) {
+                const density = EARTH_DENSITY_GCM3 * (massRel / Math.pow(radiusRel, 3));
+                // 소형 천체(수성·달·화성 등)는 반지름이 작고 밀도가 암석형 범위이므로 암석형으로 판정
+                if (radiusRel >= 3.2 || massRel >= 15.0) return '가스형 행성';
+                if (radiusRel >= 1.85 && density < 2.4) return '가스형 행성';
+                if (density < 1.8 && massRel > 1.0) return '가스형 행성';
+                return '암석형 행성';
+            }
+
+            function pickAutoTheme(type, tempC) {
+                if (type === '가스형 행성') {
+                    if (tempC < -100) return 'saturn';
+                    if (tempC > 120) return 'hot-gas';
+                    return 'jupiter';
+                }
+                if (tempC > 220) return 'lava';
+                if (tempC < -85) return 'ice';
+                if (tempC >= -15 && tempC <= 45) return 'terrestrial';
+                if (tempC > 45) return 'mercury';
+                return 'mars';
+            }
+
+            function buildPlanetVisuals() {
+                const rng = mulberry32(state.seed);
+                const craters = [];
+                const blobs = [];
+                const bands = [];
+
+                // 크레이터 생성 (암석형/달/수성용)
+                for (let i = 0; i < 16; i++) {
+                    const angle = rng() * Math.PI * 2;
+                    const dist = Math.sqrt(rng()) * 0.82;
+                    craters.push({
+                        x: Math.cos(angle) * dist,
+                        y: Math.sin(angle) * dist,
+                        r: 0.06 + rng() * 0.14,
+                        depth: 0.12 + rng() * 0.22
+                    });
+                }
+
+                // 대륙/구름/지형 얼룩 생성
+                for (let i = 0; i < 14; i++) {
+                    const angle = rng() * Math.PI * 2;
+                    const dist = rng() * 0.78;
+                    blobs.push({
+                        x: Math.cos(angle) * dist,
+                        y: Math.sin(angle) * dist,
+                        rx: 0.16 + rng() * 0.28,
+                        ry: 0.10 + rng() * 0.20,
+                        rot: rng() * Math.PI,
+                        alpha: 0.35 + rng() * 0.4
+                    });
+                }
+
+                // 가스형 행성 구름 띠 생성
+                const bandCount = 9;
+                for (let i = 0; i < bandCount; i++) {
+                    const y = -0.95 + (i / bandCount) * 1.9;
+                    const h = (1.9 / bandCount) * (0.7 + rng() * 0.7);
+                    bands.push({
+                        y,
+                        h,
+                        shade: (rng() - 0.5) * 2,
+                        speed: (rng() > 0.5 ? 1 : -1) * (0.4 + rng() * 0.9)
+                    });
+                }
+
+                planetVisual = { craters, blobs, bands };
+            }
+
+            function computePhysics() {
+                const m = state.massRel;
+                const r = state.radiusRel;
+                const tempK = Math.max(10, state.tempC + 273.15);
+
+                state.density = EARTH_DENSITY_GCM3 * (m / (r * r * r));
+                state.gravityRel = m / (r * r);
+                state.gravity = EARTH_GRAVITY_MS2 * state.gravityRel;
+                state.vEscape = EARTH_ESCAPE_KMS * Math.sqrt(m / r);
+
+                if (!state.typeLocked) {
+                    state.type = classifyPlanetType(m, r);
+                    state.theme = pickAutoTheme(state.type, state.tempC);
+                    if (state.type !== '가스형 행성') state.hasRings = false;
+                }
+
+                // 6종 기체별 분자 평균(rms) 속도 및 포획 상태 판정
+                state.gasAnalysis = GAS_DEFS.map(gas => {
+                    const vRmsMs = Math.sqrt((3 * GAS_CONSTANT_R * tempK) / gas.molarMass);
+                    const vRms = vRmsMs / 1000; // km/s
+                    const ratio = state.vEscape / vRms;
+
+                    let statusKey, label, description, borderColor, bgColor, badgeBg, barColor;
+                    if (ratio >= 6.0) {
+                        statusKey = 'retained';
+                        label = '안정적 포획 🟢';
+                        description = '탈출 속도가 분자 속도의 6배 이상이어서 장기간 대기가 안정적으로 유지됩니다.';
+                        borderColor = 'border-emerald-500/35';
+                        bgColor = 'bg-emerald-950/20';
+                        badgeBg = 'bg-emerald-950/85 text-emerald-300 border-emerald-500/40';
+                        barColor = 'bg-gradient-to-r from-emerald-500 to-teal-400';
+                    } else if (ratio >= 4.0) {
+                        statusKey = 'partial';
+                        label = '부분 유실 🟡';
+                        description = '평균 속도는 느리지만 빠르게 움직이는 상층부 분자들이 서서히 빠져나갑니다.';
+                        borderColor = 'border-amber-500/40';
+                        bgColor = 'bg-amber-950/20';
+                        badgeBg = 'bg-amber-950/85 text-amber-300 border-amber-500/40';
+                        barColor = 'bg-gradient-to-r from-amber-500 to-yellow-400';
+                    } else {
+                        statusKey = 'escaped';
+                        label = '완전 탈출 🔴';
+                        description = '대부분의 기체 분자가 중력을 이기고 우주 공간으로 빠르게 탈출합니다.';
+                        borderColor = 'border-rose-500/40';
+                        bgColor = 'bg-rose-950/20';
+                        badgeBg = 'bg-rose-950/85 text-rose-300 border-rose-500/40';
+                        barColor = 'bg-gradient-to-r from-rose-500 to-orange-400';
+                    }
+
+                    return {
+                        ...gas,
+                        vRms,
+                        ratio,
+                        statusKey,
+                        status: { label, description, borderColor, bgColor, badgeBg, barColor }
+                    };
+                });
+            }
+
+            /* -----------------------------------------------------------------
+               7. UI 렌더링 업데이트
+               ----------------------------------------------------------------- */
+            function formatMass(m) {
+                if (m < 0.2) return m.toFixed(3);
+                if (m < 10) return m.toFixed(2);
+                return m.toFixed(1);
+            }
+
+            function formatRadius(r) {
+                if (r < 1) return r.toFixed(2);
+                return r.toFixed(2);
+            }
+
+            function formatDensity(d) {
+                if (d >= 100) return d.toFixed(0);
+                if (d >= 10) return d.toFixed(1);
+                return d.toFixed(2);
+            }
+
+            function updateUI() {
+                computePhysics();
+
+                // 행성 이름 및 유형 배지
+                document.getElementById('planet-name-display').textContent = state.name;
+                const typeBadge = document.getElementById('planet-type-badge');
+                const dot = document.getElementById('planet-indicator-dot');
+                typeBadge.textContent = state.type;
+
+                if (state.type === '가스형 행성') {
+                    typeBadge.className = 'text-[11px] px-2.5 py-1 rounded-full font-bold border whitespace-nowrap shrink-0 bg-amber-950/80 text-amber-300 border-amber-500/40';
+                    dot.className = 'w-3.5 h-3.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24] shrink-0';
+                } else {
+                    typeBadge.className = 'text-[11px] px-2.5 py-1 rounded-full font-bold border whitespace-nowrap shrink-0 bg-sky-950/80 text-sky-300 border-sky-500/40';
+                    dot.className = 'w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8] shrink-0';
+                }
+
+                // 프리셋 버튼 활성화 상태 동기화
+                document.querySelectorAll('.preset-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.preset === state.presetKey);
+                });
+
+                // KaTeX 적용 물리량 텍스트
+                const mStr = formatMass(state.massRel);
+                const rStr = formatRadius(state.radiusRel);
+                const dStr = formatDensity(state.density);
+                const tAbs = Math.abs(state.tempC);
+                const tempK = Math.round(state.tempC + 273.15);
+                const tTex = state.tempC < 0
+                    ? `-\\mathbf{${tAbs}}^\\circ\\mathrm{C}`
+                    : `\\mathbf{${state.tempC}}^\\circ\\mathrm{C}`;
+                const gStr = state.gravity >= 100 ? state.gravity.toFixed(1) : state.gravity.toFixed(2);
+                const veStr = state.vEscape.toFixed(2);
+
+                renderMathEl(document.getElementById('val-mass'), `\\mathbf{${mStr}}\\,M_\\oplus`, `${mStr} M⊕`);
+                renderMathEl(document.getElementById('val-radius'), `\\mathbf{${rStr}}\\,R_\\oplus`, `${rStr} R⊕`);
+                renderMathEl(document.getElementById('val-temp'), tTex, `${state.tempC}°C`);
+                renderMathEl(document.getElementById('val-temp-kelvin'), `${tempK}\\,\\mathrm{K}`, `${tempK} K`);
+                renderMathEl(document.getElementById('val-density'), `${dStr}\\,\\mathrm{g/cm^3}`, `${dStr} g/cm³`);
+
+                renderMathEl(document.getElementById('calc-gravity'), `\\mathbf{${gStr}}\\,\\mathrm{m/s^2}`, `${gStr} m/s²`);
+                document.getElementById('calc-gravity-rel').textContent = `(지구의 ${state.gravityRel.toFixed(2)}배)`;
+
+                renderMathEl(document.getElementById('calc-v-escape'), `\\mathbf{${veStr}}\\,\\mathrm{km/s}`, `${veStr} km/s`);
+                const veRel = state.vEscape / EARTH_ESCAPE_KMS;
+                document.getElementById('calc-v-escape-rel').textContent = `(지구의 ${veRel.toFixed(2)}배)`;
+
+                renderMathEl(document.getElementById('hud-ve'), `v_e = ${veStr}\\,\\mathrm{km/s}`, `vₑ = ${veStr} km/s`);
+
+                // 기체 카드 및 범례 렌더링
+                renderGasCards();
+                renderLegendPills();
+
+                // 보고서 자동 첨부 미리보기 갱신
+                const retainedList = state.gasAnalysis.filter(g => g.statusKey === 'retained').map(g => g.formula).join(', ') || '없음';
+                const partialList = state.gasAnalysis.filter(g => g.statusKey === 'partial').map(g => g.formula).join(', ') || '없음';
+                const escapedList = state.gasAnalysis.filter(g => g.statusKey === 'escaped').map(g => g.formula).join(', ') || '없음';
+
+                document.getElementById('report-preview-spec').innerHTML = `
+                    <div><strong class="text-sky-300">${state.name}</strong> (${state.type})</div>
+                    <div>질량 ${mStr} M⊕ · 반지름 ${rStr} R⊕ · 기온 ${state.tempC}°C</div>
+                    <div>중력 ${gStr} m/s² · 탈출 속도 ${veStr} km/s</div>
+                    <div class="pt-1 text-[10.5px] text-slate-400">
+                        🟢 ${retainedList} &nbsp;|&nbsp; 🟡 ${partialList} &nbsp;|&nbsp; 🔴 ${escapedList}
+                    </div>
+                `;
+
+                // 맥스웰-볼츠만 그래프 다시 그리기
+                drawMBGraph();
+            }
+
+            function renderGasCards() {
+                const container = document.getElementById('gas-cards-grid');
+                const vRmsLabelHtml = renderMathStr('v_{\\mathrm{rms}}', 'v_rms');
+
+                container.innerHTML = state.gasAnalysis.map(gas => {
+                    // 진행바: 0 ~ 10x 스케일로 매핑 (6x 장기 포획선, 4x 부분 유실선 표시)
+                    const maxRatioScale = 10.0;
+                    const progressPct = Math.min(100, Math.max(4, (gas.ratio / maxRatioScale) * 100));
+                    const formulaHtml = renderMathStr(gas.tex, gas.formula);
+                    const vRmsHtml = renderMathStr(`${gas.vRms.toFixed(2)}\\,\\mathrm{km/s}`, `${gas.vRms.toFixed(2)} km/s`);
+                    const isSelected = state.selectedGasId === gas.id;
+                    const isDimmed = state.selectedGasId !== null && !isSelected;
+
+                    return `
+                        <button type="button" data-gas-id="${gas.id}" class="gas-card text-left w-full glass-subcard p-3.5 rounded-xl border ${gas.status.borderColor} ${gas.status.bgColor} ${isSelected ? 'selected' : ''} ${isDimmed ? 'dimmed' : ''}">
+                            <div class="flex items-center justify-between gap-2 mb-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${gas.color}; box-shadow:0 0 8px ${gas.glow}"></span>
+                                    <span class="font-bold text-sm text-white truncate">${gas.name} (${formulaHtml})</span>
+                                </div>
+                                <span class="text-[10.5px] px-2 py-0.5 rounded-md font-bold border whitespace-nowrap shrink-0 ${gas.status.badgeBg}">
+                                    ${gas.status.label}
+                                </span>
+                            </div>
+
+                            <div class="flex items-center justify-between text-[11px] text-slate-300 mb-2">
+                                <span>${vRmsLabelHtml}: <strong class="text-white font-semibold">${vRmsHtml}</strong></span>
+                                <span class="text-slate-400">비율: <strong class="text-slate-100 font-mono-num">${gas.ratio.toFixed(1)}×</strong></span>
+                            </div>
+
+                            <!-- 4x / 6x 판정 눈금이 포함된 상태 게이지 바 -->
+                            <div class="relative w-full h-2 bg-slate-950/90 rounded-full overflow-hidden border border-slate-700/70">
+                                <div class="h-full rounded-full transition-all duration-500 ${gas.status.barColor}" style="width:${progressPct}%"></div>
+                                <span title="부분 유실 기준선 (4배)" class="absolute top-0 bottom-0 left-[40%] w-px bg-amber-300/70"></span>
+                                <span title="장기 포획 기준선 (6배)" class="absolute top-0 bottom-0 left-[60%] w-px bg-emerald-300/90"></span>
+                            </div>
+                            <div class="relative h-3 text-[9px] text-slate-500 font-mono-num mt-0.5">
+                                <span class="absolute left-[40%] -translate-x-1/2 text-amber-400/80">4×</span>
+                                <span class="absolute left-[60%] -translate-x-1/2 text-emerald-400/90">6×</span>
+                            </div>
+
+                            <p class="text-[10.5px] text-slate-400 mt-1 leading-snug">${gas.status.description}</p>
+                        </button>
+                    `;
+                }).join('');
+
+                // 카드 클릭 시 단일 기체 필터 토글
+                container.querySelectorAll('.gas-card').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        toggleGasFilter(btn.dataset.gasId);
+                    });
+                });
+            }
+
+            function renderLegendPills() {
+                const container = document.getElementById('gas-legend-pills');
+                container.innerHTML = GAS_DEFS.map(gas => {
+                    const isSelected = state.selectedGasId === gas.id;
+                    const isDimmed = state.selectedGasId !== null && !isSelected;
+                    const formulaHtml = renderMathStr(gas.tex, gas.formula);
+                    return `
+                        <button type="button" data-gas-id="${gas.id}" class="legend-pill flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                            isSelected
+                                ? 'bg-slate-800 border-sky-400/80 text-white shadow-sm'
+                                : isDimmed
+                                    ? 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-60'
+                                    : 'bg-slate-900/70 border-slate-700/70 text-slate-200 hover:border-slate-500'
+                        }">
+                            <span class="w-2 h-2 rounded-full" style="background-color:${gas.color}; box-shadow:0 0 6px ${gas.glow}"></span>
+                            <span>${formulaHtml}</span>
+                        </button>
+                    `;
+                }).join('');
+
+                container.querySelectorAll('.legend-pill').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        toggleGasFilter(btn.dataset.gasId);
+                    });
+                });
+
+                // 필터 배지 및 초기화 버튼 동기화
+                const clearBtn = document.getElementById('btn-clear-filter');
+                const hudBadge = document.getElementById('hud-filter-badge');
+                if (state.selectedGasId) {
+                    const gas = GAS_DEFS.find(g => g.id === state.selectedGasId);
+                    clearBtn.classList.remove('hidden');
+                    hudBadge.classList.remove('hidden');
+                    hudBadge.classList.add('flex');
+                    document.getElementById('hud-filter-dot').style.backgroundColor = gas.color;
+                    document.getElementById('hud-filter-text').textContent = `집중 관찰: ${gas.name} (${gas.formula})`;
+                } else {
+                    clearBtn.classList.add('hidden');
+                    hudBadge.classList.add('hidden');
+                    hudBadge.classList.remove('flex');
+                }
+            }
+
+            function toggleGasFilter(gasId) {
+                state.selectedGasId = state.selectedGasId === gasId ? null : gasId;
+                renderGasCards();
+                renderLegendPills();
+                drawMBGraph();
+            }
+
+            /* -----------------------------------------------------------------
+               8. 2D 캔버스 시뮬레이션 (배경 별빛 + 절차적 행성 + 뉴턴 중력 파티클)
+               ----------------------------------------------------------------- */
+            function getPlanetPixelRadius() {
+                const minDim = Math.min(simW, simH);
+                // 로그 스케일 반지름 매핑: 달(~30px) ~ 목성(~68px)
+                const t = (Math.log10(Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, state.radiusRel))) - Math.log10(RADIUS_MIN))
+                        / (Math.log10(RADIUS_MAX) - Math.log10(RADIUS_MIN));
+                return Math.max(24, minDim * (0.095 + t * 0.088));
+            }
+
+            function getEscapeBoundaryRadius(pR) {
+                return Math.min(Math.min(simW, simH) * 0.44, pR * 2.5 + 42);
+            }
+
+            function initStars() {
+                stars = [];
+                const tints = ['#ffffff', '#dbeafe', '#fef3c7', '#e0e7ff', '#fce7f3'];
+                for (let i = 0; i < 130; i++) {
+                    stars.push({
+                        x: Math.random(),
+                        y: Math.random(),
+                        r: 0.5 + Math.random() * 1.45,
+                        alpha: 0.25 + Math.random() * 0.75,
+                        twinkleSpeed: 0.8 + Math.random() * 2.4,
+                        phase: Math.random() * Math.PI * 2,
+                        color: tints[Math.floor(Math.random() * tints.length)]
+                    });
+                }
+            }
+
+            // 개별 입자 스폰 (실제 3D MB 분포 기반 속도 샘플링)
+            function spawnParticle(gasIndex, initialSpread = false) {
+                const gas = state.gasAnalysis[gasIndex] || GAS_DEFS[gasIndex];
+                const pR = getPlanetPixelRadius();
+                const cx = simW / 2;
+                const cy = simH / 2;
+
+                // 표면 부근 임의 각도에서 방출
+                const theta = Math.random() * Math.PI * 2;
+                const startR = pR + (initialSpread ? 8 + Math.random() * 44 : 7 + Math.random() * 6);
+                const x = cx + Math.cos(theta) * startR;
+                const y = cy + Math.sin(theta) * startR;
+
+                // 3D 맥스웰-볼츠만 속력 분포 샘플링
+                const u = sampleMBNormalizedSpeed();
+                const vRms = gas.vRms || 1.0;
+                const physRatio = (u * vRms) / Math.max(0.1, state.vEscape);
+
+                /*
+                 * 시각적 스케일 매핑:
+                 * 기준 포획선 v_e / v_rms = 6 -> v_rms / v_e = 0.167
+                 * 따라서 scale ≈ 3.8을 적용하면:
+                 * - 완전 탈출(비율 < 4): 대부분의 입자가 탈출 에너지(eff >= 1.0) 이상으로 방출
+                 * - 부분 유실(4 ~ 6): 평균 입자는 대기권 내 호를 그리며 구속되고, 고속 꼬리 분포만 실제로 탈출
+                 * - 안정적 포획(비율 >= 6): 거의 모든 입자가 행성 주변에서 안전하게 맴돌거나 바운스
+                 */
+                const effSpeedRatio = Math.min(2.6, physRatio * 3.85);
+                const vEscSim = 3.1; // r0 기준 탈출 속력 (px / frame@60fps)
+                const speed = Math.max(0.32, effSpeedRatio * vEscSim);
+
+                // 바깥쪽 위주 반구 방향에 접선 성분을 섞어 자연스러운 궤도 및 분수 운동 유도
+                const spreadAngle = theta + (Math.random() - 0.5) * (Math.PI * 0.85);
+                const vx = Math.cos(spreadAngle) * speed;
+                const vy = Math.sin(spreadAngle) * speed;
+
+                return {
+                    gasIndex,
+                    gasId: gas.id,
+                    color: gas.color,
+                    x,
+                    y,
+                    vx,
+                    vy,
+                    r0: pR + 7,
+                    mu: 0.5 * vEscSim * vEscSim * (pR + 7), // 뉴턴 중력 상수 GM
+                    effRatio: effSpeedRatio,
+                    escapedBoundary: false,
+                    age: 0,
+                    maxLife: 450 + Math.random() * 250,
+                    trail: [],
+                    size: 2.3 + Math.random() * 1.4
+                };
+            }
+
+            function initParticles() {
+                particles = [];
+                if (!state.gasAnalysis.length) return;
+                for (let g = 0; g < GAS_DEFS.length; g++) {
+                    for (let i = 0; i < PARTICLES_PER_GAS; i++) {
+                        particles.push(spawnParticle(g, true));
+                    }
+                }
+            }
+
+            // 대기 포획 결과에 따라 행성 대기 헤일로 색상 결정
+            function getAtmosphereGlowColor() {
+                const map = {};
+                state.gasAnalysis.forEach(g => { map[g.id] = g.statusKey !== 'escaped'; });
+
+                if (state.type === '가스형 행성') {
+                    if (state.theme === 'saturn') return { inner: 'rgba(250, 204, 21, 0.40)', outer: 'rgba(250, 204, 21, 0)' };
+                    if (state.theme === 'hot-gas') return { inner: 'rgba(251, 146, 60, 0.44)', outer: 'rgba(249, 115, 22, 0)' };
+                    return { inner: 'rgba(245, 158, 11, 0.36)', outer: 'rgba(217, 119, 6, 0)' };
+                }
+                if (!map.h2 && !map.he && !map.h2o && !map.n2 && !map.o2 && !map.co2) {
+                    return { inner: 'rgba(148, 163, 184, 0.08)', outer: 'rgba(148, 163, 184, 0)' };
+                }
+                if (map.n2 && map.o2 && map.h2o) {
+                    return { inner: 'rgba(56, 189, 248, 0.42)', outer: 'rgba(14, 165, 233, 0)' };
+                }
+                if (map.co2 && !map.o2) {
+                    return { inner: 'rgba(251, 146, 60, 0.36)', outer: 'rgba(234, 88, 12, 0)' };
+                }
+                return { inner: 'rgba(129, 140, 248, 0.32)', outer: 'rgba(99, 102, 241, 0)' };
+            }
+
+            // 고리 렌더링 (back=true이면 행성 뒤쪽 반원, back=false이면 앞쪽 반원)
+            function drawPlanetRings(ctx, cx, cy, pR, back) {
+                if (!state.hasRings) return;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(-0.28);
+
+                const startAngle = back ? Math.PI : 0;
+                const endAngle = back ? Math.PI * 2 : Math.PI;
+
+                const ringLayers = [
+                    { rx: pR * 2.28, ry: pR * 0.54, width: pR * 0.22, color: state.theme === 'saturn' ? 'rgba(214, 186, 134, 0.42)' : 'rgba(186, 200, 230, 0.32)' },
+                    { rx: pR * 1.92, ry: pR * 0.45, width: pR * 0.28, color: state.theme === 'saturn' ? 'rgba(238, 212, 162, 0.62)' : 'rgba(148, 163, 184, 0.46)' },
+                    { rx: pR * 1.54, ry: pR * 0.36, width: pR * 0.16, color: state.theme === 'saturn' ? 'rgba(180, 152, 110, 0.35)' : 'rgba(125, 211, 252, 0.26)' }
+                ];
+
+                ringLayers.forEach(layer => {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, layer.rx, layer.ry, 0, startAngle, endAngle);
+                    ctx.strokeStyle = layer.color;
+                    ctx.lineWidth = Math.max(2, layer.width);
+                    ctx.stroke();
+                });
+
+                ctx.restore();
+            }
+
+            // 행성 본체 절차적 렌더링
+            function drawPlanetBody(ctx, cx, cy, pR) {
+                // 1) 대기권 외곽 글로우
+                const atmo = getAtmosphereGlowColor();
+                const glowGrad = ctx.createRadialGradient(cx, cy, pR * 0.85, cx, cy, pR * 1.72);
+                glowGrad.addColorStop(0, atmo.inner);
+                glowGrad.addColorStop(0.55, atmo.inner.replace(/[\d.]+\)$/, '0.12)'));
+                glowGrad.addColorStop(1, atmo.outer);
+                ctx.beginPath();
+                ctx.arc(cx, cy, pR * 1.72, 0, Math.PI * 2);
+                ctx.fillStyle = glowGrad;
+                ctx.fill();
+
+                // 2) 뒷면 고리
+                drawPlanetRings(ctx, cx, cy, pR, true);
+
+                // 3) 행성 구체 클리핑 내부 렌더링
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(cx, cy, pR, 0, Math.PI * 2);
+                ctx.clip();
+
+                // 테마별 기본 색 팔레트
+                const palettes = {
+                    earth:       ['#0ea5e9', '#1d4ed8', '#0c2461'],
+                    moon:        ['#cbd5e1', '#94a3b8', '#475569'],
+                    mercury:     ['#a8a29e', '#78716c', '#292524'],
+                    mars:        ['#f97316', '#c2410c', '#451a03'],
+                    jupiter:     ['#fde68a', '#d97706', '#78350f'],
+                    saturn:      ['#fef08a', '#ca8a04', '#713f12'],
+                    'hot-gas':   ['#fdba74', '#ea580c', '#431407'],
+                    lava:        ['#fb923c', '#7c2d12', '#1c0a0a'],
+                    ice:         ['#bae6fd', '#38bdf8', '#0c4a6e'],
+                    terrestrial: ['#38bdf8', '#0284c7', '#172554']
+                };
+                const pal = palettes[state.theme] || palettes.terrestrial;
+
+                const baseGrad = ctx.createRadialGradient(
+                    cx - pR * 0.34, cy - pR * 0.34, pR * 0.1,
+                    cx, cy, pR * 1.15
+                );
+                baseGrad.addColorStop(0, pal[0]);
+                baseGrad.addColorStop(0.55, pal[1]);
+                baseGrad.addColorStop(1, pal[2]);
+                ctx.fillStyle = baseGrad;
+                ctx.fillRect(cx - pR, cy - pR, pR * 2, pR * 2);
+
+                // 세부 표면 디테일
+                if (state.type === '가스형 행성') {
+                    // 흐르는 대류 구름 띠
+                    planetVisual.bands.forEach(b => {
+                        const yCenter = cy + b.y * pR;
+                        const bandH = b.h * pR;
+                        ctx.fillStyle = b.shade > 0
+                            ? `rgba(255, 248, 220, ${0.09 + b.shade * 0.16})`
+                            : `rgba(92, 42, 16, ${0.09 - b.shade * 0.16})`;
+                        ctx.beginPath();
+                        const wave = Math.sin(state.bandPhase * b.speed + b.y * 5) * pR * 0.04;
+                        ctx.ellipse(cx + wave, yCenter, pR * 1.25, Math.max(2, bandH * 0.65), 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+
+                    // 목성류 거대 폭풍 점 (대적점)
+                    if (state.theme === 'jupiter' || state.theme === 'hot-gas') {
+                        const sx = cx + ((Math.sin(state.bandPhase * 0.25) * 0.35) - 0.1) * pR;
+                        const sy = cy + pR * 0.28;
+                        ctx.fillStyle = state.theme === 'jupiter' ? 'rgba(194, 65, 12, 0.78)' : 'rgba(251, 191, 36, 0.55)';
+                        ctx.beginPath();
+                        ctx.ellipse(sx, sy, pR * 0.24, pR * 0.12, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                } else if (state.theme === 'earth' || state.theme === 'terrestrial') {
+                    // 대륙 실루엣
+                    ctx.fillStyle = state.theme === 'earth' ? 'rgba(34, 197, 94, 0.72)' : 'rgba(45, 212, 191, 0.58)';
+                    planetVisual.blobs.slice(0, 7).forEach(bl => {
+                        ctx.save();
+                        ctx.translate(cx + bl.x * pR * 0.85, cy + bl.y * pR * 0.85);
+                        ctx.rotate(bl.rot);
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, bl.rx * pR, bl.ry * pR, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.restore();
+                    });
+                    // 하얀 구름층
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+                    planetVisual.blobs.slice(7, 13).forEach((bl, idx) => {
+                        const drift = Math.sin(state.bandPhase * 0.2 + idx) * pR * 0.08;
+                        ctx.beginPath();
+                        ctx.ellipse(cx + bl.x * pR + drift, cy + bl.y * pR * 0.75, bl.rx * pR * 0.9, bl.ry * pR * 0.42, bl.rot * 0.25, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                } else if (state.theme === 'mars') {
+                    // 화성 현무암 어두운 지대 & 극관
+                    ctx.fillStyle = 'rgba(69, 26, 3, 0.35)';
+                    planetVisual.blobs.slice(0, 6).forEach(bl => {
+                        ctx.beginPath();
+                        ctx.ellipse(cx + bl.x * pR, cy + bl.y * pR, bl.rx * pR * 0.85, bl.ry * pR * 0.75, bl.rot, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                    // 남북 극관
+                    ctx.fillStyle = 'rgba(241, 245, 249, 0.78)';
+                    ctx.beginPath();
+                    ctx.ellipse(cx, cy - pR * 0.92, pR * 0.35, pR * 0.14, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (state.theme === 'lava') {
+                    // 고온 용암 균열
+                    ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+                    ctx.lineWidth = Math.max(1.2, pR * 0.03);
+                    planetVisual.craters.slice(0, 7).forEach(c => {
+                        ctx.beginPath();
+                        ctx.arc(cx + c.x * pR, cy + c.y * pR, c.r * pR * 0.7, 0.2, 2.5);
+                        ctx.stroke();
+                    });
+                } else {
+                    // 수성 / 달 / 얼음 크레이터 렌더링
+                    planetVisual.craters.forEach(c => {
+                        const crX = cx + c.x * pR;
+                        const crY = cy + c.y * pR;
+                        const crR = c.r * pR;
+                        ctx.beginPath();
+                        ctx.arc(crX, crY, crR, 0, Math.PI * 2);
+                        ctx.fillStyle = `rgba(15, 23, 42, ${c.depth})`;
+                        ctx.fill();
+                        ctx.strokeStyle = 'rgba(248, 250, 252, 0.14)';
+                        ctx.lineWidth = 1;
+                        ctx.stroke();
+                    });
+                }
+
+                // 4) 구형 입체 음영 (우하단 그림자 터미네이터)
+                const shadowGrad = ctx.createRadialGradient(
+                    cx - pR * 0.35, cy - pR * 0.35, pR * 0.25,
+                    cx, cy, pR * 1.05
+                );
+                shadowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+                shadowGrad.addColorStop(0.58, 'rgba(0, 0, 0, 0.05)');
+                shadowGrad.addColorStop(1, 'rgba(2, 6, 23, 0.78)');
+                ctx.fillStyle = shadowGrad;
+                ctx.fillRect(cx - pR, cy - pR, pR * 2, pR * 2);
+
+                ctx.restore();
+
+                // 5) 앞면 고리
+                drawPlanetRings(ctx, cx, cy, pR, false);
+
+                // 6) 행성 이름 라벨 (행성 하단 또는 중앙에 깔끔하게)
+                const shortName = state.name.split(' (')[0];
+                ctx.save();
+                ctx.font = `700 ${Math.max(11, Math.min(14, pR * 0.26))}px "Inter", "Noto Sans KR", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+                ctx.shadowBlur = 8;
+                ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+                ctx.fillText(shortName, cx, cy);
+                ctx.restore();
+            }
+
+            // 메인 애니메이션 루프
+            let lastTimestamp = 0;
+            function animate(ts) {
+                if (!lastTimestamp) lastTimestamp = ts;
+                const rawDt = Math.min(0.05, (ts - lastTimestamp) / 1000);
+                lastTimestamp = ts;
+                const frameStep = state.paused ? 0 : rawDt * 60 * state.speedMultiplier;
+
+                if (!state.paused) {
+                    state.bandPhase += rawDt * 0.7 * state.speedMultiplier;
+                }
+
+                // 1. 배경 클리어 및 은은한 성운 그라디언트
+                simCtx.clearRect(0, 0, simW, simH);
+                const bgGrad = simCtx.createRadialGradient(simW / 2, simH / 2, 10, simW / 2, simH / 2, Math.max(simW, simH) * 0.7);
+                bgGrad.addColorStop(0, '#0a162f');
+                bgGrad.addColorStop(0.55, '#040918');
+                bgGrad.addColorStop(1, '#02040a');
+                simCtx.fillStyle = bgGrad;
+                simCtx.fillRect(0, 0, simW, simH);
+
+                // 2. 반짝이는 배경 별빛
+                const timeSec = ts / 1000;
+                for (let i = 0; i < stars.length; i++) {
+                    const s = stars[i];
+                    const tw = 0.55 + 0.45 * Math.sin(timeSec * s.twinkleSpeed + s.phase);
+                    simCtx.globalAlpha = s.alpha * tw;
+                    simCtx.fillStyle = s.color;
+                    simCtx.beginPath();
+                    simCtx.arc(s.x * simW, s.y * simH, s.r, 0, Math.PI * 2);
+                    simCtx.fill();
+                }
+                simCtx.globalAlpha = 1;
+
+                const cx = simW / 2;
+                const cy = simH / 2;
+                const pR = getPlanetPixelRadius();
+                const escapeR = getEscapeBoundaryRadius(pR);
+
+                // 3. 탈출 경계(외기권) 점선 표시
+                if (state.showBoundary) {
+                    simCtx.save();
+                    simCtx.setLineDash([6, 7]);
+                    simCtx.strokeStyle = 'rgba(129, 140, 248, 0.35)';
+                    simCtx.lineWidth = 1.25;
+                    simCtx.beginPath();
+                    simCtx.arc(cx, cy, escapeR, 0, Math.PI * 2);
+                    simCtx.stroke();
+
+                    // 경계선 작은 텍스트 라벨
+                    simCtx.setLineDash([]);
+                    simCtx.font = '600 10px "Inter", "Noto Sans KR", sans-serif';
+                    simCtx.fillStyle = 'rgba(165, 180, 252, 0.65)';
+                    simCtx.textAlign = 'center';
+                    simCtx.fillText('외기권 탈출 경계', cx, cy - escapeR - 7);
+                    simCtx.restore();
+                }
+
+                // 4. 행성 렌더링
+                drawPlanetBody(simCtx, cx, cy, pR);
+
+                // 5. 기체 입자 물리 업데이트 및 렌더링
+                let escapedCount = 0;
+                let activeTotal = 0;
+
+                for (let i = 0; i < particles.length; i++) {
+                    const p = particles[i];
+                    const isFocused = state.selectedGasId === null || state.selectedGasId === p.gasId;
+
+                    if (isFocused) activeTotal++;
+
+                    if (!state.paused) {
+                        const dx = p.x - cx;
+                        const dy = p.y - cy;
+                        const rSq = dx * dx + dy * dy;
+                        const r = Math.sqrt(rSq);
+
+                        // 뉴턴 만유인력 가속도: a = -GM / r^2 (단위 방향 벡터)
+                        const minR = Math.max(pR * 0.85, r);
+                        const accelMag = p.mu / (minR * minR);
+                        const ax = -(dx / Math.max(1, r)) * accelMag;
+                        const ay = -(dy / Math.max(1, r)) * accelMag;
+
+                        p.vx += ax * frameStep * 0.42;
+                        p.vy += ay * frameStep * 0.42;
+
+                        // 과도한 발산 방지 클램핑
+                        const vCur = Math.hypot(p.vx, p.vy);
+                        if (vCur > 7.5) {
+                            p.vx = (p.vx / vCur) * 7.5;
+                            p.vy = (p.vy / vCur) * 7.5;
+                        }
+
+                        p.x += p.vx * frameStep;
+                        p.y += p.vy * frameStep;
+                        p.age += frameStep;
+
+                        // 행성 표면 도달 시 열 운동 재반사 (탄성 대기 충돌 모델)
+                        const newDx = p.x - cx;
+                        const newDy = p.y - cy;
+                        const newR = Math.hypot(newDx, newDy);
+                        if (newR < pR + 4) {
+                            const nx = newDx / Math.max(1, newR);
+                            const ny = newDy / Math.max(1, newR);
+                            p.x = cx + nx * (pR + 4.5);
+                            p.y = cy + ny * (pR + 4.5);
+
+                            // 표면 열평형 재방출 (약간의 접선 성분 부여)
+                            const vRef = Math.hypot(p.vx, p.vy);
+                            const targetSpeed = Math.max(0.45, Math.min(6.0, p.effRatio * 3.1 * 0.92 + vRef * 0.1));
+                            const tangentAngle = Math.atan2(ny, nx) + (Math.random() - 0.5) * 1.4;
+                            p.vx = Math.cos(tangentAngle) * targetSpeed;
+                            p.vy = Math.sin(tangentAngle) * targetSpeed;
+                        }
+
+                        // 탈출 경계 돌파 판정
+                        if (newR > escapeR) {
+                            p.escapedBoundary = true;
+                        } else if (newR < escapeR * 0.9) {
+                            p.escapedBoundary = false;
+                        }
+
+                        // 궤적 기록
+                        if (frameStep > 0) {
+                            p.trail.push({ x: p.x, y: p.y });
+                            const maxTrail = p.escapedBoundary ? 16 : 6;
+                            while (p.trail.length > maxTrail) p.trail.shift();
+                        }
+
+                        // 화면 밖 이탈 또는 수명 종료 시 표면에서 새 입자 재방출
+                        const margin = 24;
+                        if (
+                            p.x < -margin || p.x > simW + margin ||
+                            p.y < -margin || p.y > simH + margin ||
+                            p.age > p.maxLife
+                        ) {
+                            particles[i] = spawnParticle(p.gasIndex, false);
+                            continue;
+                        }
+                    }
+
+                    if (p.escapedBoundary && isFocused) escapedCount++;
+
+                    // 입자 궤적(Tail) 그리기
+                    const alphaFactor = isFocused ? 1.0 : 0.12;
+                    if (p.trail.length > 1) {
+                        simCtx.save();
+                        simCtx.beginPath();
+                        simCtx.moveTo(p.trail[0].x, p.trail[0].y);
+                        for (let t = 1; t < p.trail.length; t++) {
+                            simCtx.lineTo(p.trail[t].x, p.trail[t].y);
+                        }
+                        simCtx.strokeStyle = p.color;
+                        simCtx.lineWidth = p.escapedBoundary ? 2.1 : 1.3;
+                        simCtx.lineCap = 'round';
+                        simCtx.globalAlpha = (p.escapedBoundary ? 0.62 : 0.25) * alphaFactor;
+                        simCtx.stroke();
+                        simCtx.restore();
+                    }
+
+                    // 속도 벡터 화살표 표시 (옵션)
+                    if (state.showVectors && isFocused) {
+                        const vecScale = 7.5;
+                        const ex = p.x + p.vx * vecScale;
+                        const ey = p.y + p.vy * vecScale;
+                        simCtx.save();
+                        simCtx.strokeStyle = p.escapedBoundary ? '#fda4af' : p.color;
+                        simCtx.lineWidth = 1.15;
+                        simCtx.globalAlpha = 0.72;
+                        simCtx.beginPath();
+                        simCtx.moveTo(p.x, p.y);
+                        simCtx.lineTo(ex, ey);
+                        simCtx.stroke();
+                        // 화살촉
+                        const ang = Math.atan2(p.vy, p.vx);
+                        simCtx.beginPath();
+                        simCtx.moveTo(ex, ey);
+                        simCtx.lineTo(ex - Math.cos(ang - 0.5) * 4, ey - Math.sin(ang - 0.5) * 4);
+                        simCtx.lineTo(ex - Math.cos(ang + 0.5) * 4, ey - Math.sin(ang + 0.5) * 4);
+                        simCtx.closePath();
+                        simCtx.fillStyle = simCtx.strokeStyle;
+                        simCtx.fill();
+                        simCtx.restore();
+                    }
+
+                    // 입자 본체 그리기
+                    simCtx.save();
+                    simCtx.globalAlpha = alphaFactor * (p.escapedBoundary ? 0.95 : 0.88);
+                    simCtx.fillStyle = p.color;
+                    if (isFocused) {
+                        simCtx.shadowColor = p.color;
+                        simCtx.shadowBlur = p.escapedBoundary ? 10 : 5;
+                    }
+                    simCtx.beginPath();
+                    simCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    simCtx.fill();
+
+                    // 탈출 중인 입자 중심 하이라이트
+                    if (p.escapedBoundary && isFocused) {
+                        simCtx.fillStyle = '#ffffff';
+                        simCtx.beginPath();
+                        simCtx.arc(p.x, p.y, p.size * 0.42, 0, Math.PI * 2);
+                        simCtx.fill();
+                    }
+                    simCtx.restore();
+                }
+
+                // HUD 카운터 갱신
+                const hudStat = document.getElementById('hud-escape-stat');
+                hudStat.textContent = `${escapedCount} / ${activeTotal}`;
+
+                requestAnimationFrame(animate);
+            }
+
+            /* -----------------------------------------------------------------
+               9. 맥스웰-볼츠만 분자 속력 분포 그래프 렌더링
+               ----------------------------------------------------------------- */
+            function drawMBGraph() {
+                if (!mbW || !mbH || !state.gasAnalysis.length) return;
+
+                mbCtx.clearRect(0, 0, mbW, mbH);
+
+                const padL = 38, padR = 20, padT = 22, padB = 34;
+                const plotW = Math.max(10, mbW - padL - padR);
+                const plotH = Math.max(10, mbH - padT - padB);
+
+                // X축 최대 속력 자동 조정 (탈출 속도와 가장 빠른 기체 모두 잘 보이도록)
+                const fastestVrms = Math.max(...state.gasAnalysis.map(g => g.vRms));
+                const maxV = Math.max(3.5, Math.min(28, Math.max(fastestVrms * 2.55, state.vEscape * 0.36)));
+                // 거대 가스 행성의 v_e가 클 때도 곡선이 안 찌그러지도록 표시 처리
+                const showDirectVe = state.vEscape <= maxV * 1.02;
+
+                // 배경 격자
+                mbCtx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+                mbCtx.lineWidth = 1;
+                for (let i = 0; i <= 4; i++) {
+                    const y = padT + (i / 4) * plotH;
+                    mbCtx.beginPath();
+                    mbCtx.moveTo(padL, y);
+                    mbCtx.lineTo(padL + plotW, y);
+                    mbCtx.stroke();
+                }
+
+                // 가장 높은 피크 값 구하기 (Y축 정규화)
+                const tempK = Math.max(10, state.tempC + 273.15);
+                const mbPdf = (vKms, molarMass) => {
+                    const v = vKms * 1000;
+                    const a = molarMass / (2 * GAS_CONSTANT_R * tempK);
+                    return 4 * Math.PI * Math.pow(a / Math.PI, 1.5) * v * v * Math.exp(-a * v * v);
+                };
+
+                // 가장 무거운 CO2 기준이 가장 뾰족하므로 전체 최대 피크 계산 (단, 선택된 기체 강조 시 무난하게 유지)
+                let globalMaxY = 0;
+                const steps = 160;
+                state.gasAnalysis.forEach(gas => {
+                    for (let i = 1; i <= steps; i++) {
+                        const v = (i / steps) * maxV;
+                        const yVal = mbPdf(v, gas.molarMass);
+                        if (yVal > globalMaxY) globalMaxY = yVal;
+                    }
+                });
+                if (globalMaxY <= 0) globalMaxY = 1;
+
+                // 각 기체 곡선 그리기
+                state.gasAnalysis.forEach(gas => {
+                    const isFocused = state.selectedGasId === null || state.selectedGasId === gas.id;
+                    mbCtx.save();
+                    mbCtx.beginPath();
+                    for (let i = 0; i <= steps; i++) {
+                        const v = (i / steps) * maxV;
+                        const x = padL + (v / maxV) * plotW;
+                        const normY = Math.min(1, mbPdf(v, gas.molarMass) / (globalMaxY * 1.08));
+                        const y = padT + plotH - normY * plotH;
+                        if (i === 0) mbCtx.moveTo(x, y);
+                        else mbCtx.lineTo(x, y);
+                    }
+                    mbCtx.strokeStyle = gas.color;
+                    mbCtx.lineWidth = isFocused ? (state.selectedGasId === gas.id ? 2.8 : 2.0) : 1.1;
+                    mbCtx.globalAlpha = isFocused ? 0.95 : 0.16;
+                    mbCtx.stroke();
+
+                    // 선택된 기체 또는 전체 모드에서 살짝 채우기
+                    if (isFocused) {
+                        mbCtx.lineTo(padL + plotW, padT + plotH);
+                        mbCtx.lineTo(padL, padT + plotH);
+                        mbCtx.closePath();
+                        mbCtx.fillStyle = gas.color;
+                        mbCtx.globalAlpha = state.selectedGasId === gas.id ? 0.18 : 0.05;
+                        mbCtx.fill();
+                    }
+                    mbCtx.restore();
+                });
+
+                // 장기 유실 기준선: v_e / 6
+                const veSixth = state.vEscape / 6;
+                if (veSixth <= maxV) {
+                    const x6 = padL + (veSixth / maxV) * plotW;
+                    mbCtx.save();
+                    mbCtx.setLineDash([5, 4]);
+                    mbCtx.strokeStyle = '#fbbf24';
+                    mbCtx.lineWidth = 1.6;
+                    mbCtx.beginPath();
+                    mbCtx.moveTo(x6, padT);
+                    mbCtx.lineTo(x6, padT + plotH);
+                    mbCtx.stroke();
+
+                    mbCtx.setLineDash([]);
+                    mbCtx.fillStyle = '#fde68a';
+                    mbCtx.font = '700 10px "JetBrains Mono", monospace';
+                    mbCtx.textAlign = x6 > padL + plotW - 60 ? 'right' : 'left';
+                    mbCtx.fillText(`vₑ/6 = ${veSixth.toFixed(2)}`, x6 + (x6 > padL + plotW - 60 ? -5 : 5), padT + 11);
+                    mbCtx.restore();
+                }
+
+                // 즉시 탈출 기준선: v_e
+                if (showDirectVe) {
+                    const xVe = padL + (state.vEscape / maxV) * plotW;
+                    mbCtx.save();
+                    mbCtx.strokeStyle = '#fb7185';
+                    mbCtx.lineWidth = 2;
+                    mbCtx.beginPath();
+                    mbCtx.moveTo(xVe, padT);
+                    mbCtx.lineTo(xVe, padT + plotH);
+                    mbCtx.stroke();
+
+                    mbCtx.fillStyle = '#fda4af';
+                    mbCtx.font = '700 10px "JetBrains Mono", monospace';
+                    mbCtx.textAlign = xVe > padL + plotW - 70 ? 'right' : 'left';
+                    mbCtx.fillText(`vₑ = ${state.vEscape.toFixed(2)}`, xVe + (xVe > padL + plotW - 70 ? -5 : 5), padT + 25);
+                    mbCtx.restore();
+                } else {
+                    // 거대 가스 행성 등 X축 밖일 때 우측 화살표 표시
+                    mbCtx.save();
+                    mbCtx.fillStyle = '#fda4af';
+                    mbCtx.font = '700 10.5px "Inter", "Noto Sans KR", sans-serif';
+                    mbCtx.textAlign = 'right';
+                    mbCtx.fillText(`vₑ = ${state.vEscape.toFixed(1)} km/s → (우측 범위 밖)`, padL + plotW - 4, padT + 12);
+                    mbCtx.restore();
+                }
+
+                // X / Y 축 선 및 눈금
+                mbCtx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+                mbCtx.lineWidth = 1.2;
+                mbCtx.beginPath();
+                mbCtx.moveTo(padL, padT);
+                mbCtx.lineTo(padL, padT + plotH);
+                mbCtx.lineTo(padL + plotW, padT + plotH);
+                mbCtx.stroke();
+
+                mbCtx.fillStyle = '#94a3b8';
+                mbCtx.font = '500 10px "JetBrains Mono", monospace';
+                mbCtx.textAlign = 'center';
+                const tickCount = 5;
+                for (let i = 0; i <= tickCount; i++) {
+                    const v = (i / tickCount) * maxV;
+                    const x = padL + (i / tickCount) * plotW;
+                    mbCtx.fillText(v.toFixed(1), x, padT + plotH + 14);
+                }
+
+                mbCtx.fillStyle = '#cbd5e1';
+                mbCtx.font = '600 10.5px "Inter", "Noto Sans KR", sans-serif';
+                mbCtx.fillText('분자 속력 (km/s)', padL + plotW / 2, mbH - 6);
+
+                // Y축 세로 라벨
+                mbCtx.save();
+                mbCtx.translate(14, padT + plotH / 2);
+                mbCtx.rotate(-Math.PI / 2);
+                mbCtx.textAlign = 'center';
+                mbCtx.fillText('상대 분포', 0, 0);
+                mbCtx.restore();
+            }
+
+            /* -----------------------------------------------------------------
+               10. 캔버스 반응형 HiDPI 리사이징
+               ----------------------------------------------------------------- */
+            function resizeCanvases() {
+                // 2D 시뮬레이션 캔버스
+                const sRect = simWrap.getBoundingClientRect();
+                simDpr = Math.min(2, window.devicePixelRatio || 1);
+                simW = Math.max(280, Math.floor(sRect.width));
+                simH = Math.max(240, Math.floor(sRect.height));
+                simCanvas.width = Math.floor(simW * simDpr);
+                simCanvas.height = Math.floor(simH * simDpr);
+                simCtx.setTransform(simDpr, 0, 0, simDpr, 0, 0);
+
+                // 맥스웰-볼츠만 그래프 캔버스
+                const mRect = mbWrap.getBoundingClientRect();
+                mbDpr = Math.min(2, window.devicePixelRatio || 1);
+                mbW = Math.max(260, Math.floor(mRect.width));
+                mbH = Math.max(160, Math.floor(mRect.height));
+                mbCanvas.width = Math.floor(mbW * mbDpr);
+                mbCanvas.height = Math.floor(mbH * mbDpr);
+                mbCtx.setTransform(mbDpr, 0, 0, mbDpr, 0, 0);
+
+                drawMBGraph();
+            }
+
+            /* -----------------------------------------------------------------
+               11. 프리셋 / 랜덤 가상 행성 생성 / 슬라이더 연동
+               ----------------------------------------------------------------- */
+            function syncSlidersToState() {
+                document.getElementById('input-mass').value = valueToLogSlider(state.massRel, MASS_MIN, MASS_MAX);
+                document.getElementById('input-radius').value = valueToLogSlider(state.radiusRel, RADIUS_MIN, RADIUS_MAX);
+                document.getElementById('input-temp').value = Math.max(-200, Math.min(500, Math.round(state.tempC)));
+            }
+
+            function applyPreset(key) {
+                const p = SOLAR_PRESETS[key];
+                if (!p) return;
+                state.name = p.name;
+                state.presetKey = key;
+                state.massRel = p.mass;
+                state.radiusRel = p.radius;
+                state.tempC = p.tempC;
+                state.type = p.type;
+                state.typeLocked = true;
+                state.hasRings = p.hasRings;
+                state.theme = p.theme;
+                state.seed = p.seed;
+
+                syncSlidersToState();
+                buildPlanetVisuals();
+                updateUI();
+                initParticles();
+            }
+
+            function generateRandomPlanet() {
+                const prefixes = ['Kepler', 'TOI', 'Gliese', 'TRAPPIST', 'K2', 'HD', 'X', 'Z-Alpha', 'Aether', 'Nova'];
+                const suffixes = ['b', 'c', 'd', 'e', 'f'];
+                const pre = prefixes[Math.floor(Math.random() * prefixes.length)];
+                const num = Math.floor(10 + Math.random() * 890);
+                const suf = suffixes[Math.floor(Math.random() * suffixes.length)];
+                const name = pre === 'Z-Alpha' ? `${pre}-${Math.floor(1 + Math.random() * 99)}` : `${pre}-${num}${suf}`;
+
+                // 암석형 vs 가스형 랜덤 설정
+                const isGas = Math.random() < 0.45;
+                let mass, radius, tempC, hasRings, theme;
+
+                if (isGas) {
+                    // 가스형 행성: 35% 확률로 미니 해왕성급, 65% 확률로 거대 가스 행성급
+                    if (Math.random() < 0.35) {
+                        mass = Number((2.2 + Math.random() * 7.8).toFixed(2));
+                        radius = Number((2.1 + Math.random() * 1.4).toFixed(2));
+                    } else {
+                        mass = Number((18 + Math.random() * 290).toFixed(1));
+                        radius = Number((4.5 + Math.random() * 6.8).toFixed(2));
+                    }
+                    tempC = Math.round(-165 + Math.random() * 440);
+                    hasRings = Math.random() < 0.42;
+                    theme = tempC < -95 ? 'saturn' : (tempC > 140 ? 'hot-gas' : 'jupiter');
+                } else {
+                    // 암석형 행성 (질량 0.1 ~ 10.0 M⊕, 반지름 0.5 ~ 2.1 R⊕ 현실적 상관관계 반영)
+                    mass = Number((0.1 + Math.random() * 9.9).toFixed(2));
+                    const expectedR = Math.pow(mass, 0.27);
+                    const jitter = 0.85 + Math.random() * 0.3;
+                    radius = Number(Math.max(0.5, Math.min(2.2, expectedR * jitter)).toFixed(2));
+                    tempC = Math.round(-150 + Math.random() * 550); // -150 ~ 400°C
+                    hasRings = false;
+                    theme = pickAutoTheme('암석형 행성', tempC);
+                }
+
+                state.name = name;
+                state.presetKey = null;
+                state.massRel = mass;
+                state.radiusRel = radius;
+                state.tempC = tempC;
+                state.type = isGas ? '가스형 행성' : '암석형 행성';
+                state.typeLocked = true;
+                state.hasRings = hasRings;
+                state.theme = theme;
+                state.seed = Math.floor(Math.random() * 100000);
+
+                syncSlidersToState();
+                buildPlanetVisuals();
+                updateUI();
+                initParticles();
+                showToast(`새로운 ${state.type} '${name}' 탐사를 시작합니다!`, 'info');
+            }
+
+            /* -----------------------------------------------------------------
+               12. 클립보드 복사 (document.execCommand 기반 호환성 보장)
+               ----------------------------------------------------------------- */
+            function copyTextFallback(text) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.top = '-9999px';
+                ta.style.left = '-9999px';
+                document.body.appendChild(ta);
+                ta.select();
+                ta.setSelectionRange(0, text.length);
+                let ok = false;
+                try {
+                    ok = document.execCommand('copy');
+                } catch (e) {
+                    ok = false;
+                }
+                document.body.removeChild(ta);
+                return ok;
+            }
+
+            function handleCopyReport() {
+                const student = document.getElementById('input-student-name').value.trim() || '(미입력)';
+                const summary = document.getElementById('input-atm-summary').value.trim() || '(미입력)';
+                const env = document.getElementById('input-env-analysis').value.trim() || '(미입력)';
+
+                const mStr = formatMass(state.massRel);
+                const rStr = formatRadius(state.radiusRel);
+                const dStr = formatDensity(state.density);
+                const gStr = state.gravity >= 100 ? state.gravity.toFixed(1) : state.gravity.toFixed(2);
+                const veStr = state.vEscape.toFixed(2);
+
+                const gasLines = state.gasAnalysis.map(g =>
+                    `  - ${g.name}(${g.formula}): ${g.status.label} (v_rms ${g.vRms.toFixed(2)} km/s, 비율 ${g.ratio.toFixed(1)}x)`
+                ).join('\n');
+
+                const reportText = [
+                    '[탈출 속도와 행성 대기 시뮬레이터 탐구 보고서]',
+                    `• 학번/이름(조): ${student}`,
+                    `• 탐사 행성: ${state.name} (${state.type})`,
+                    `• 행성 스펙: 질량 ${mStr} M⊕ / 반지름 ${rStr} R⊕ / 표면 기온 ${state.tempC}°C / 밀도 ${dStr} g/cm³`,
+                    `• 물리 지표: 표면 중력 ${gStr} m/s² (지구의 ${state.gravityRel.toFixed(2)}배) / 탈출 속도 ${veStr} km/s`,
+                    '• 기체 포획 판정:',
+                    gasLines,
+                    `• 대기 특징 요약: ${summary}`,
+                    `• 물리적 환경 역추적: ${env}`
+                ].join('\n');
+
+                const copied = copyTextFallback(reportText);
+                if (copied) {
+                    showToast('제출 보고서가 클립보드에 복사되었습니다! 패드렛/구글폼에 붙여넣으세요.', 'success');
+                } else {
+                    showToast('자동 복사에 실패했습니다. 브라우저 권한을 확인해주세요.', 'error');
+                }
+            }
+
+            /* -----------------------------------------------------------------
+               13. 교사용 메뉴: 학생 제출 텍스트 파싱 및 자동 복원
+               ----------------------------------------------------------------- */
+            const teacherModal = document.getElementById('teacher-modal');
+            const teacherPaste = document.getElementById('teacher-paste-area');
+            const teacherFeedback = document.getElementById('teacher-parse-feedback');
+
+            function openTeacherModal() {
+                teacherFeedback.classList.add('hidden');
+                teacherModal.classList.remove('hidden');
+                teacherModal.classList.add('flex');
+                setTimeout(() => teacherPaste.focus(), 80);
+            }
+
+            function closeTeacherModal() {
+                teacherModal.classList.add('hidden');
+                teacherModal.classList.remove('flex');
+            }
+
+            function parseTeacherReport(raw) {
+                if (!raw || !raw.trim()) {
+                    return { ok: false, error: '붙여넣은 보고서 내용이 비어 있습니다.' };
+                }
+
+                // 행성 이름 및 유형 추출 (신/구버전 양식 모두 호환)
+                let parsedName = null;
+                let parsedType = null;
+                const nameMatch = raw.match(/(?:탐사\s*행성|행성\s*이름|행성)\s*[:：]\s*([^\n\r]+)/);
+                if (nameMatch) {
+                    let line = nameMatch[1].trim();
+                    const typeParen = line.match(/\((암석형\s*행성|가스형\s*행성|암석형|가스형)\)\s*$/);
+                    if (typeParen) {
+                        parsedType = typeParen[1].includes('가스') ? '가스형 행성' : '암석형 행성';
+                        line = line.replace(typeParen[0], '').trim();
+                    }
+                    parsedName = line || '복원된 행성';
+                }
+                if (!parsedType) {
+                    if (/가스형\s*행성/.test(raw)) parsedType = '가스형 행성';
+                    else if (/암석형\s*행성/.test(raw)) parsedType = '암석형 행성';
+                }
+
+                // 질량, 반지름, 표면 기온 정규표현식 추출
+                const massMatch = raw.match(/질량\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(?:M⊕|M_⊕|지구|배)?/i);
+                const radiusMatch = raw.match(/반지름\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(?:R⊕|R_⊕|지구|배)?/i);
+                const tempMatch = raw.match(/(?:표면\s*기온|기온|온도)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(?:°C|℃|도)/i);
+
+                if (!massMatch && !radiusMatch && !tempMatch) {
+                    return {
+                        ok: false,
+                        error: '질량(M⊕), 반지름(R⊕), 표면 기온(°C) 수치를 찾지 못했습니다. 복사한 보고서 전체가 들어있는지 확인해 주세요.'
+                    };
+                }
+
+                const mass = massMatch ? Math.max(MASS_MIN, Math.min(MASS_MAX, parseFloat(massMatch[1]))) : state.massRel;
+                const radius = radiusMatch ? Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, parseFloat(radiusMatch[1]))) : state.radiusRel;
+                const tempC = tempMatch ? Math.max(-200, Math.min(500, Math.round(parseFloat(tempMatch[1])))) : state.tempC;
+
+                // 학생 답변 복원
+                const studentMatch = raw.match(/(?:학번\s*\/\s*이름(?:\(조\))?|학번\s*및\s*이름(?:\s*\/\s*조\s*이름)?|학생)\s*[:：]\s*([^\n\r]+)/);
+                const summaryMatch = raw.match(/대기\s*특징\s*요약\s*[:：]\s*([\s\S]*?)(?=\n\s*[•\-*]?\s*물리적\s*환경|$)/);
+                const envMatch = raw.match(/물리적\s*환경\s*(?:역추적|분석)[^\n:：]*[:：]\s*([\s\S]*?)$/);
+
+                return {
+                    ok: true,
+                    name: parsedName || '복원된 탐사 행성',
+                    type: parsedType || classifyPlanetType(mass, radius),
+                    typeLocked: Boolean(parsedType),
+                    mass,
+                    radius,
+                    tempC,
+                    student: studentMatch ? studentMatch[1].trim() : '',
+                    summary: summaryMatch ? summaryMatch[1].trim() : '',
+                    env: envMatch ? envMatch[1].trim() : ''
+                };
+            }
+
+            function handleApplyTeacherReport() {
+                const parsed = parseTeacherReport(teacherPaste.value);
+                if (!parsed.ok) {
+                    teacherFeedback.textContent = `⚠️ ${parsed.error}`;
+                    teacherFeedback.className = 'rounded-xl px-3.5 py-2.5 text-xs border bg-rose-950/60 border-rose-500/40 text-rose-200';
+                    return;
+                }
+
+                // 프리셋과 이름이 일치하면 프리셋 비주얼 재사용
+                const matchedPreset = Object.entries(SOLAR_PRESETS).find(([, p]) =>
+                    parsed.name.includes(p.name.split(' (')[0]) &&
+                    Math.abs(parsed.mass - p.mass) < 0.05 &&
+                    Math.abs(parsed.radius - p.radius) < 0.05
+                );
+
+                state.name = parsed.name;
+                state.presetKey = matchedPreset ? matchedPreset[0] : null;
+                state.massRel = parsed.mass;
+                state.radiusRel = parsed.radius;
+                state.tempC = parsed.tempC;
+                state.type = parsed.type;
+                state.typeLocked = parsed.typeLocked;
+                state.theme = matchedPreset ? matchedPreset[1].theme : pickAutoTheme(parsed.type, parsed.tempC);
+                state.hasRings = matchedPreset ? matchedPreset[1].hasRings : (parsed.type === '가스형 행성' && parsed.tempC < -80);
+                state.seed = matchedPreset ? matchedPreset[1].seed : Math.floor(Math.random() * 100000);
+
+                // 학생 답변 입력창 자동 채우기
+                if (parsed.student && parsed.student !== '(미입력)') {
+                    document.getElementById('input-student-name').value = parsed.student;
+                }
+                if (parsed.summary && parsed.summary !== '(미입력)') {
+                    document.getElementById('input-atm-summary').value = parsed.summary;
+                }
+                if (parsed.env && parsed.env !== '(미입력)') {
+                    document.getElementById('input-env-analysis').value = parsed.env;
+                }
+
+                syncSlidersToState();
+                buildPlanetVisuals();
+                updateUI();
+                initParticles();
+                closeTeacherModal();
+                showToast(`'${parsed.name}'의 물리량과 제출 보고서가 시뮬레이터에 복원되었습니다!`, 'success');
+            }
+
+            function fillSampleTeacherReport() {
+                teacherPaste.value = [
+                    '[탈출 속도와 행성 대기 시뮬레이터 탐구 보고서]',
+                    '• 학번/이름(조): 20411 이탐구 (2조)',
+                    '• 탐사 행성: Kepler-452c (암석형 행성)',
+                    '• 행성 스펙: 질량 3.20 M⊕ / 반지름 1.48 R⊕ / 표면 기온 42°C / 밀도 5.44 g/cm³',
+                    '• 물리 지표: 표면 중력 14.33 m/s² (지구의 1.46배) / 탈출 속도 16.45 km/s',
+                    '• 대기 특징 요약: 질량이 지구의 3.2배라 탈출 속도가 16.45 km/s로 매우 큽니다. 따라서 수증기, 질소, 산소, 이산화탄소뿐 아니라 헬륨과 수소까지도 안정적으로 유지됩니다.',
+                    '• 물리적 환경 역추적: 중력이 지구의 약 1.46배여서 무릎과 척추에 부담이 크므로 외골격 보행 보조 장치가 필요합니다. 또한 기온이 42°C로 높고 수소가 남아 있어 기압 조절 우주복과 냉각 시스템이 필수적입니다.'
+                ].join('\n');
+                teacherFeedback.classList.add('hidden');
+            }
+
+            /* -----------------------------------------------------------------
+               14. 이벤트 리스너 등록 및 초기화
+               ----------------------------------------------------------------- */
+            function bindEvents() {
+                // 랜덤 가상 행성 버튼
+                document.getElementById('btn-random').addEventListener('click', generateRandomPlanet);
+
+                // 프리셋 버튼
+                document.querySelectorAll('.preset-btn').forEach(btn => {
+                    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+                });
+
+                // 슬라이더 조작 (수동 조절 시 사용자 탐구 모드로 전환)
+                document.getElementById('input-mass').addEventListener('input', e => {
+                    state.massRel = logSliderToValue(parseFloat(e.target.value), MASS_MIN, MASS_MAX);
+                    state.presetKey = null;
+                    state.typeLocked = false;
+                    if (!state.name.includes('(수정됨)')) {
+                        state.name = '사용자 설계 행성';
+                    }
+                    updateUI();
+                    initParticles();
+                });
+
+                document.getElementById('input-radius').addEventListener('input', e => {
+                    state.radiusRel = logSliderToValue(parseFloat(e.target.value), RADIUS_MIN, RADIUS_MAX);
+                    state.presetKey = null;
+                    state.typeLocked = false;
+                    if (!state.name.includes('(수정됨)')) {
+                        state.name = '사용자 설계 행성';
+                    }
+                    updateUI();
+                    initParticles();
+                });
+
+                document.getElementById('input-temp').addEventListener('input', e => {
+                    state.tempC = parseInt(e.target.value, 10);
+                    state.presetKey = null;
+                    if (!state.typeLocked) {
+                        state.theme = pickAutoTheme(state.type, state.tempC);
+                    }
+                    updateUI();
+                    initParticles();
+                });
+
+                // 캔버스 일시정지/재생
+                document.getElementById('btn-pause').addEventListener('click', () => {
+                    state.paused = !state.paused;
+                    const text = document.getElementById('pause-text');
+                    const ping = document.getElementById('sim-pulse-ping');
+                    const dot = document.getElementById('sim-pulse-dot');
+                    text.textContent = state.paused ? '재생' : '일시정지';
+                    ping.classList.toggle('hidden', state.paused);
+                    dot.className = state.paused
+                        ? 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400'
+                        : 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500';
+                    const iconEl = document.getElementById('pause-icon');
+                    iconEl.setAttribute('data-lucide', state.paused ? 'play' : 'pause');
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                });
+
+                // 입자 초기화 버튼
+                document.getElementById('btn-reset-particles').addEventListener('click', () => {
+                    initParticles();
+                    showToast('대기 기체 입자를 표면에서 다시 방출했습니다.', 'info');
+                });
+
+                // 속도 배속 버튼
+                document.querySelectorAll('.speed-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        state.speedMultiplier = parseFloat(btn.dataset.speed);
+                        document.querySelectorAll('.speed-btn').forEach(b => {
+                            const active = b === btn;
+                            b.className = active
+                                ? 'speed-btn px-2 py-1 rounded-md bg-sky-600/80 text-white cursor-pointer'
+                                : 'speed-btn px-2 py-1 rounded-md text-slate-400 hover:text-white cursor-pointer';
+                        });
+                    });
+                });
+
+                // 속도 벡터 & 탈출 경계선 토글
+                document.getElementById('toggle-vectors').addEventListener('change', e => {
+                    state.showVectors = e.target.checked;
+                });
+                document.getElementById('toggle-boundary').addEventListener('change', e => {
+                    state.showBoundary = e.target.checked;
+                });
+
+                // 기체 필터 해제
+                document.getElementById('btn-clear-filter').addEventListener('click', () => {
+                    state.selectedGasId = null;
+                    renderGasCards();
+                    renderLegendPills();
+                    drawMBGraph();
+                });
+
+                // 제출 보고서 복사 버튼
+                document.getElementById('btn-copy-report').addEventListener('click', handleCopyReport);
+
+                // 교사용 메뉴 모달 열기/닫기/적용
+                document.getElementById('btn-teacher-menu').addEventListener('click', openTeacherModal);
+                document.getElementById('btn-close-modal').addEventListener('click', closeTeacherModal);
+                document.getElementById('btn-cancel-modal').addEventListener('click', closeTeacherModal);
+                document.getElementById('btn-apply-teacher').addEventListener('click', handleApplyTeacherReport);
+                document.getElementById('btn-fill-sample').addEventListener('click', fillSampleTeacherReport);
+
+                // 모달 배경 클릭 또는 Esc 키로 닫기
+                teacherModal.addEventListener('click', e => {
+                    if (e.target === teacherModal) closeTeacherModal();
+                });
+                window.addEventListener('keydown', e => {
+                    if (e.key === 'Escape' && !teacherModal.classList.contains('hidden')) {
+                        closeTeacherModal();
+                    }
+                });
+
+                // 창 크기 및 컨테이너 크기 변경 감지
+                window.addEventListener('resize', resizeCanvases);
+                if (typeof ResizeObserver !== 'undefined') {
+                    const ro = new ResizeObserver(resizeCanvases);
+                    ro.observe(simWrap);
+                    ro.observe(mbWrap);
+                }
+            }
+
+            // 전체 앱 시작 (window load 이후 캔버스, KaTeX, 아이콘 안정적 초기화)
+            window.addEventListener('load', () => {
+                if (typeof lucide !== 'undefined') {
+                    lucide.createIcons();
+                }
+                hydrateStaticKaTeX();
+                initStars();
+                resizeCanvases();
+                bindEvents();
+                applyPreset('earth');
+                requestAnimationFrame(animate);
+            });
+        })();
+    </script>
+</body>
+</html>
